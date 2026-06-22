@@ -23,10 +23,11 @@ An interactive web application for exploring and comparing land-use scenarios pr
 
 ## 🚀 How to open the app
 
-1. Open **RStudio**
-2. Open the project file `MAgPIE-BRA-scenario-viewer.Rproj`
-3. In the console at the bottom, type `source("app.R")` and press Enter
-4. The app will open automatically in your browser
+**On Windows:** double-click the file `open_app.bat` in the project folder. The app will open automatically in your browser.
+
+Alternatively, via RStudio:
+1. Open the project file `MAgPIE-BRA-scenario-viewer.Rproj`
+2. In the console at the bottom, type `source("app.R")` and press Enter
 
 > 💡 The app detects available scenarios automatically — no configuration needed. Just make sure the scenario output folders are inside the `output/` folder.
 
