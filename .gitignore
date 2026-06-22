@@ -6,3 +6,4 @@ logs/
 .Rproj.user/
 .claude/
 CLAUDE.md
+*.tmp.*
