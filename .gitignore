@@ -1,4 +1,6 @@
-output/
+output/*/
+!output/BRA_default/
+!output/BRA_newMap/
 data/processed/
 logs/
 .Rhistory
