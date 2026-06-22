@@ -1,0 +1,8 @@
+output/
+data/processed/
+logs/
+.Rhistory
+.RData
+.Rproj.user/
+.claude/
+CLAUDE.md

@@ -1,0 +1,71 @@
+# 🌿 MAgPIE-Brazil Scenario Viewer
+
+An interactive web application for exploring and comparing land-use scenarios produced by the [MAgPIE](https://github.com/magpiemodel/magpie) model for Brazil. No coding required to use it — just open the app in your browser and explore.
+
+---
+
+## ✨ What can you do with it?
+
+| Tab | What you'll find |
+|-----|-----------------|
+| 🌳 **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG) |
+| 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
+| 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane |
+| 🐄 **Livestock** | Ruminant meat production over time |
+| 🗺️ **Maps** | Side-by-side maps comparing two scenarios at 0.5° cell resolution across Brazil |
+
+### 🗺️ Maps tab highlights
+- Compare two scenarios visually on interactive maps
+- Toggle geographic overlays on/off: Country border, States, Biomes, Matopiba region, Legal Amazon
+- Download a publication-ready PNG image for each map
+
+---
+
+## 🚀 How to open the app
+
+1. Open **RStudio**
+2. Open the project file `MAgPIE-BRA-scenario-viewer.Rproj`
+3. In the console at the bottom, type `source("app.R")` and press Enter
+4. The app will open automatically in your browser
+
+> 💡 The app detects available scenarios automatically — no configuration needed. Just make sure the scenario output folders are inside the `output/` folder.
+
+---
+
+## 📂 Adding a new scenario
+
+Drop the MAgPIE output folder into `output/` and restart the app. The new scenario will appear in all selectors automatically.
+
+For the **Maps tab**, the scenario folder also needs to contain the file `cell.land_0.5.mz`.
+
+---
+
+## 🖥️ First-time setup
+
+The app requires **R** and a few supporting packages to be installed on your computer. This only needs to be done once.
+
+If you are running the app for the first time and something does not work, please contact the author — setup is quick and can be done remotely.
+
+---
+
+## 📊 Historical data sources
+
+| Indicator | Source |
+|-----------|--------|
+| Forest & Secondary Forest | MapBiomas |
+| Cropland | IBGE |
+| Pastures and Rangelands | LAPIG |
+| Other Land & Urban area | MapBiomas |
+
+---
+
+## 👤 Author
+
+**W. Costa**
+📧 wcosta.comp@gmail.com
+
+---
+
+---
+
+*This application was built with the assistance of [Claude Code](https://claude.ai/code) (Anthropic).*
