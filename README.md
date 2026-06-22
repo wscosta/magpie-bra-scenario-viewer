@@ -53,9 +53,26 @@ For the **Maps tab**, the scenario folder also needs to contain the file `cell.l
 
 ## 🖥️ First-time setup
 
-The app requires **R** and a few supporting packages to be installed on your computer. This only needs to be done once.
+This only needs to be done once.
 
-If you are running the app for the first time and something does not work, please contact the author — setup is quick and can be done remotely.
+**1. Install R**
+Download and install R from: https://cran.r-project.org
+
+**2. Install RStudio** *(recommended)*
+Download from: https://posit.co/download/rstudio-desktop
+
+**3. Install the required packages**
+Open RStudio, paste the following into the console and press Enter:
+
+```r
+install.packages(c(
+  "shiny", "bslib", "dplyr", "plotly",
+  "leaflet", "leafem", "terra", "sf", "RColorBrewer", "remotes"
+))
+remotes::install_github("pik-piam/magclass")
+```
+
+This may take a few minutes. Once finished, the app is ready to use.
 
 ---
 
