@@ -1,9 +1,9 @@
 <svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
   <circle cx="16" cy="16" r="15" fill="white"/>
-  <!-- blue top arc -->
-  <path d="M 3 16 A 13 13 0 0 1 29 16" fill="none" stroke="#7BACD4" stroke-width="2.8" stroke-linecap="round"/>
-  <!-- brown bottom arc -->
-  <path d="M 3 16 A 13 13 0 0 0 29 16" fill="none" stroke="#8B6420" stroke-width="2.8" stroke-linecap="round"/>
-  <!-- M in dark olive green -->
-  <text x="16" y="21" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="15" fill="#3D6B00">M</text>
+  <!-- green top arc -->
+  <path d="M 3 16 A 13 13 0 0 1 29 16" fill="none" stroke="#009C3B" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- yellow bottom arc -->
+  <path d="M 3 16 A 13 13 0 0 0 29 16" fill="none" stroke="#FEDF00" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- M in blue -->
+  <text x="16" y="21" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="15" fill="#002776">M</text>
 </svg>

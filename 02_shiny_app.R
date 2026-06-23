@@ -29,6 +29,11 @@ df_hist   <- readRDS("data/processed/df_hist.rds")
 available_scenarios <- sort(unique(df_magpie$folder))
 available_types     <- unique(df_magpie$type)   # ASCII, as stored in df_magpie
 
+tab_default_selected <- {
+  s <- intersect(c("BRA_default", "BRA_newMap"), available_scenarios)
+  if (length(s) > 0) s else available_scenarios[seq_len(min(2, length(available_scenarios)))]
+}
+
 # ── Config maps ───────────────────────────────────────────────────────────────
 # df_type : name as stored in df_magpie (ASCII)
 # hist_type: name in histdatabrazil.csv
@@ -404,7 +409,7 @@ DIFF_LEGEND <- HTML('<span style="font-size:10px; color:#555;">
 tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(tmap)[1]) {
   tagList(
     checkboxGroupInput(paste0(id, "_scen"), "Scenarios",
-                       choices = available_scenarios, selected = available_scenarios),
+                       choices = available_scenarios, selected = tab_default_selected),
     selectInput(paste0(id, "_class"), class_label,
                 choices = names(tmap), selected = default),
     radioButtons(paste0(id, "_years"), "Years",
@@ -506,7 +511,7 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
 crops_sidebar_ui <- function() {
   tagList(
     checkboxGroupInput("cr_scen", "Scenarios",
-                       choices = available_scenarios, selected = available_scenarios),
+                       choices = available_scenarios, selected = tab_default_selected),
     selectInput("cr_crop", "Crop",
                 choices = names(crops_cfg), selected = names(crops_cfg)[1]),
     radioButtons("cr_indicator", "Indicator",
@@ -595,7 +600,7 @@ make_crops_server <- function(input, output, session) {
 # ── Maps infrastructure ───────────────────────────────────────────────────────
 # ext() order: xmin, xmax, ymin, ymax  |  fitBounds order: lng1, lat1, lng2, lat2
 BRAZIL_EXT    <- c(-74.5, -33.77, -34.73, 5.75)   # xmin, xmax, ymin, ymax
-LAND_BREAKS   <- c(0, 0.001, 5.92, 16.76, 37.33, 71.11, 130.38, 211.54, 260, 309)
+LAND_BREAKS   <- c(0, 0.001, 5.92, 16.76, 37.33, 71.11, 130.38, 211.54, 260, 310)
 LAND_MAP_YEARS <- as.character(seq(1995, 2050, 5))
 
 land_class_cfg <- list(
@@ -609,6 +614,10 @@ land_class_cfg <- list(
 
 mz_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
   file.exists(file.path("output", s, "cell.land_0.5.mz")))]
+
+map_default_scen1 <- if ("BRA_default" %in% mz_scenarios) "BRA_default" else mz_scenarios[1]
+map_default_scen2 <- if ("BRA_newMap" %in% mz_scenarios) "BRA_newMap" else
+                     if (length(mz_scenarios) >= 2) mz_scenarios[2] else "None"
 
 shp_country  <- tryCatch(sf::st_set_crs(sf::st_read("data/shapefiles/brasil_wgs84.shp", quiet = TRUE), 4326),
                           error = function(e) NULL)
@@ -716,7 +725,7 @@ make_land_leaflet_map <- function(folder, class_code, year, palette_name,
              addControl(paste("Year", year, "not available"), position = "topright"))
   }
   r_layer <- r_full[[layer_nm]]
-  pal     <- colorBin(palette_name, domain = c(0, 309),
+  pal     <- colorBin(palette_name, domain = c(0, 310),
                        bins = LAND_BREAKS, na.color = "transparent")
   m <- leaflet() %>%
     addProviderTiles("Esri.WorldGrayCanvas") %>%
@@ -748,10 +757,10 @@ maps_sidebar_ui <- function() {
   tagList(
     selectInput("mp_scen1", "Scenario 1",
                 choices  = mz_scenarios,
-                selected = mz_scenarios[1]),
+                selected = map_default_scen1),
     selectInput("mp_scen2", "Scenario 2",
                 choices  = c("None", mz_scenarios),
-                selected = if (length(mz_scenarios) >= 2) mz_scenarios[2] else "None"),
+                selected = map_default_scen2),
     selectInput("mp_class", "Land Use Class",
                 choices  = names(land_class_cfg),
                 selected = "Cropland"),
@@ -838,6 +847,195 @@ make_maps_server <- function(input, output, session) {
 
 }
 
+# ── Deforestation infrastructure ──────────────────────────────────────────────
+DEFOR_CEIL    <- 310   # ±310 (1000 ha) — symmetric with LAND_BREAKS upper bound
+DEFOR_PERIODS <- list(
+  "2000 → 2020" = c(start = 2000, end = 2020),
+  "2000 → 2025" = c(start = 2000, end = 2025),
+  "2000 → 2030" = c(start = 2000, end = 2030),
+  "2000 → 2040" = c(start = 2000, end = 2040),
+  "2000 → 2050" = c(start = 2000, end = 2050)
+)
+
+load_defor_raster <- function(folder, year_start, year_end) {
+  r_full <- load_land_raster(folder)
+  if (is.null(r_full)) return(NULL)
+  l_start <- paste0("y", year_start, "..primforest")
+  l_end   <- paste0("y", year_end,   "..primforest")
+  if (!l_start %in% names(r_full) || !l_end %in% names(r_full)) return(NULL)
+  r_full[[l_end]] - r_full[[l_start]]
+}
+
+generate_defor_png <- function(file, scen, period, active_overlays) {
+  r_diff <- load_defor_raster(scen, period["start"], period["end"])
+  if (is.null(r_diff)) return(invisible(NULL))
+
+  cols <- colorRampPalette(RColorBrewer::brewer.pal(11, "RdBu"))(200)
+
+  ov_files <- c(
+    Country        = "data/shapefiles/brasil_wgs84.shp",
+    States         = "data/shapefiles/br_states.shp",
+    Biomes         = "data/shapefiles/br_biomes.shp",
+    Matopiba       = "data/shapefiles/matopiba.shp",
+    `Legal Amazon` = "data/shapefiles/legal_amazonia.shp"
+  )
+  ov_style <- list(
+    Country        = list(col = "#333333", lwd = 1.5, lty = 1),
+    States         = list(col = "gray",    lwd = 0.5, lty = 1),
+    Biomes         = list(col = "black",   lwd = 1.0, lty = 1),
+    Matopiba       = list(col = "#555555", lwd = 1.5, lty = 2),
+    `Legal Amazon` = list(col = "cyan",    lwd = 1.5, lty = 2)
+  )
+
+  png(file, width = 2000, height = 1700, res = 200)
+  on.exit(dev.off())
+  tryCatch({
+    terra::plot(r_diff, col = cols, range = c(-DEFOR_CEIL, DEFOR_CEIL),
+                mar = c(2, 1, 3, 1),
+                plg = list(x = "bottomright", title = "1000 ha", cex = 0.75),
+                main = "")
+    for (nm in names(ov_files)) {
+      if (nm %in% active_overlays)
+        tryCatch({
+          v <- terra::vect(ov_files[[nm]])
+          plot(v, add = TRUE, border = ov_style[[nm]]$col,
+               lwd = ov_style[[nm]]$lwd, lty = ov_style[[nm]]$lty)
+        }, error = function(e) NULL)
+    }
+    mtext(paste0("Primary Forest Loss/Gain | ", period["start"], "–", period["end"], " | ", scen),
+          side = 3, adj = 1, line = 1.8, cex = 0.85, font = 2)
+  }, error = function(e) message("PNG error: ", e$message))
+}
+
+make_defor_leaflet_map <- function(folder, year_start, year_end,
+                                   visible_overlays = MAP_OVERLAY_GROUPS) {
+  r_diff <- load_defor_raster(folder, year_start, year_end)
+  if (is.null(r_diff)) {
+    return(leaflet() %>% addTiles() %>%
+             addControl(paste("No data for", folder), position = "topright"))
+  }
+  pal <- colorNumeric("RdBu", domain = c(-DEFOR_CEIL, DEFOR_CEIL), na.color = "transparent")
+  m <- leaflet() %>%
+    addProviderTiles("Esri.WorldGrayCanvas") %>%
+    fitBounds(BRAZIL_EXT[1], BRAZIL_EXT[3], BRAZIL_EXT[2], BRAZIL_EXT[4]) %>%
+    addRasterImage(r_diff, colors = pal, opacity = 1.0, project = TRUE) %>%
+    addLegend(pal = pal, values = c(-DEFOR_CEIL, DEFOR_CEIL), title = "1000 ha",
+              position = "bottomright", labFormat = labelFormat(digits = 0)) %>%
+    addControl(html = paste0("<b>Primary Forest Loss/Gain<br>",
+                             folder, " (", year_start, "–", year_end, ")</b>"),
+               position = "topright")
+  if (!is.null(shp_country))
+    m <- m %>% addPolylines(data = shp_country, color = "#333333", weight = 1.5, opacity = 1.0, group = "Country")
+  if (!is.null(shp_states))
+    m <- m %>% addPolylines(data = shp_states,  color = "gray",    weight = 0.5, opacity = 0.7, group = "States")
+  if (!is.null(shp_biomes))
+    m <- m %>% addPolylines(data = shp_biomes,   color = "black",   weight = 1.0, opacity = 0.9, group = "Biomes")
+  if (!is.null(shp_matopiba))
+    m <- m %>% addPolylines(data = shp_matopiba, color = "#555555", weight = 1.5, opacity = 1.0,
+                             dashArray = "6, 10", group = "Matopiba")
+  if (!is.null(shp_amazonia))
+    m <- m %>% addPolylines(data = shp_amazonia, color = "cyan",    weight = 1.5, opacity = 1.0,
+                             dashArray = "6, 10", group = "Legal Amazon")
+  for (grp in setdiff(MAP_OVERLAY_GROUPS, visible_overlays))
+    m <- m %>% hideGroup(grp)
+  m
+}
+
+# ── Deforestation sidebar UI ──────────────────────────────────────────────────
+defor_sidebar_ui <- function() {
+  tagList(
+    selectInput("df_scen1", "Scenario 1",
+                choices  = mz_scenarios,
+                selected = map_default_scen1),
+    selectInput("df_scen2", "Scenario 2",
+                choices  = c("None", mz_scenarios),
+                selected = map_default_scen2),
+    radioButtons("df_period", "Period",
+                 choices  = names(DEFOR_PERIODS),
+                 selected = names(DEFOR_PERIODS)[1]),
+    hr(),
+    checkboxGroupInput("df_overlays", "Overlays",
+                       choices  = MAP_OVERLAY_GROUPS,
+                       selected = MAP_OVERLAY_GROUPS_DEFAULT),
+    hr(),
+    tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
+    downloadButton("dl_defor1", "Scenario 1",
+                   style = "width:100%; margin-bottom:4px; font-size:0.78rem;"),
+    conditionalPanel(
+      condition = "input.df_scen2 !== 'None'",
+      downloadButton("dl_defor2", "Scenario 2",
+                     style = "width:100%; font-size:0.78rem;")
+    )
+  )
+}
+
+# ── Deforestation server ──────────────────────────────────────────────────────
+make_defor_server <- function(input, output, session) {
+  scen1_r    <- reactive(input$df_scen1)
+  scen2_r    <- reactive(input$df_scen2)
+  period_r   <- reactive(DEFOR_PERIODS[[input$df_period]])
+  overlays_r <- reactive({ x <- input$df_overlays; if (is.null(x)) MAP_OVERLAY_GROUPS_DEFAULT else x })
+
+  MAP_H <- "calc(100vh - 120px)"
+
+  output$df_ui <- renderUI({
+    scen2 <- scen2_r()
+    if (is.null(scen2) || scen2 == "None") {
+      leafletOutput("df_map1", height = MAP_H)
+    } else {
+      fluidRow(
+        column(6, leafletOutput("df_map1", height = MAP_H)),
+        column(6, leafletOutput("df_map2", height = MAP_H))
+      )
+    }
+  })
+
+  output$df_map1 <- renderLeaflet({
+    req(scen1_r())
+    p <- period_r()
+    make_defor_leaflet_map(scen1_r(), p["start"], p["end"], overlays_r())
+  })
+
+  output$df_map2 <- renderLeaflet({
+    req(scen2_r(), scen2_r() != "None")
+    p <- period_r()
+    make_defor_leaflet_map(scen2_r(), p["start"], p["end"], overlays_r())
+  })
+
+  output$dl_defor1 <- downloadHandler(
+    filename = function() {
+      p <- period_r()
+      paste0(scen1_r(), "_Deforestation_", p["start"], "-", p["end"], ".png")
+    },
+    content = function(file) tryCatch(
+      generate_defor_png(file, scen1_r(), period_r(), overlays_r()),
+      error = function(e) message("dl_defor1 error: ", e$message)
+    )
+  )
+
+  output$dl_defor2 <- downloadHandler(
+    filename = function() {
+      p <- period_r()
+      paste0(scen2_r(), "_Deforestation_", p["start"], "-", p["end"], ".png")
+    },
+    content = function(file) tryCatch(
+      generate_defor_png(file, scen2_r(), period_r(), overlays_r()),
+      error = function(e) message("dl_defor2 error: ", e$message)
+    )
+  )
+
+  observeEvent(input$df_overlays, {
+    sel <- input$df_overlays
+    for (map_id in c("df_map1", "df_map2")) {
+      p <- leafletProxy(map_id, session)
+      for (grp in MAP_OVERLAY_GROUPS) {
+        if (grp %in% sel) p <- p %>% showGroup(grp)
+        else               p <- p %>% hideGroup(grp)
+      }
+    }
+  }, ignoreNULL = FALSE, ignoreInit = TRUE)
+}
+
 # ── Serve images ──────────────────────────────────────────────────────────────
 addResourcePath("images", normalizePath("data/images", mustWork = FALSE))
 
@@ -865,7 +1063,7 @@ ui <- page_navbar(
   theme = bs_theme(primary = "#2E7D32", version = 5),
   bg    = "#2E7D32",
 
-  nav_panel(HTML("&#x1F5FA;&#xFE0F; Land Use"),
+  nav_panel(HTML("&#x1F3DE; Land Use"),
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lu", landuse_map, "Land Use Class", "Cropland")),
                    uiOutput("lu_ui"))),
 
@@ -881,9 +1079,13 @@ ui <- page_navbar(
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lv", livestock_map, "Product")),
                    uiOutput("lv_ui"))),
 
-  nav_panel(HTML("&#x1F5FA;&#xFE0F; Maps"),
+  nav_panel(HTML("&#x1F30D; Land Use Maps"),
     layout_sidebar(sidebar = sidebar(maps_sidebar_ui()),
-                   uiOutput("mp_ui")))
+                   uiOutput("mp_ui"))),
+
+  nav_panel(HTML("&#x1FA93; Deforestation Maps"),
+    layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),
+                   uiOutput("df_ui")))
 )
 
 # ── Server ────────────────────────────────────────────────────────────────────
@@ -893,6 +1095,7 @@ server <- function(input, output, session) {
   make_crops_server(input, output, session)
   make_tab_server("lv", livestock_map, input, output, session)
   make_maps_server(input, output, session)
+  make_defor_server(input, output, session)
 }
 
 shinyApp(ui, server)
