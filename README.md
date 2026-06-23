@@ -96,4 +96,4 @@ This may take a few minutes. Once finished, the app is ready to use.
 
 ---
 
-*This application was built with the assistance of [Claude Code](https://claude.ai/code) (Anthropic).*
+*🤖 This application was built with the assistance of [Claude Code](https://claude.ai/code) (Anthropic).*

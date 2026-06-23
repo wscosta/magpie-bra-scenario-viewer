@@ -1046,7 +1046,7 @@ ui <- page_navbar(
   header = tags$head(
     tags$link(rel = "icon", type = "image/svg+xml", href = "images/favicon.svg"),
     tags$style(HTML("
-      .navbar { background: linear-gradient(90deg, #2E7D32 0%, #FEDF00 50%, #002776 100%) !important; }
+      .navbar { background: linear-gradient(90deg, #2E7D32 0%, #C8A000 50%, #002776 100%) !important; }
       .navbar-brand, .navbar .nav-link, .navbar .navbar-text { text-shadow: 0 1px 3px rgba(0,0,0,0.55) !important; }
       .navbar .container-fluid   { display: flex !important; flex-wrap: wrap !important; }
       .navbar-brand              { flex: 0 0 100% !important; padding-bottom: 2px; }
