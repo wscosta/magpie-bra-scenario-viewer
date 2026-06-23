@@ -712,7 +712,7 @@ generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) 
   }, error = function(e) message("PNG error: ", e$message))
 }
 
-make_land_leaflet_map <- function(folder, class_code, year, palette_name,
+make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_name,
                                   visible_overlays = MAP_OVERLAY_GROUPS) {
   r_full <- load_land_raster(folder)
   if (is.null(r_full)) {
@@ -733,7 +733,8 @@ make_land_leaflet_map <- function(folder, class_code, year, palette_name,
     addRasterImage(r_layer, colors = pal, opacity = 1.0, project = TRUE) %>%
     addLegend(pal = pal, values = LAND_BREAKS, title = "1000 ha",
               position = "bottomright", labFormat = labelFormat(digits = 0)) %>%
-    addControl(html = paste0("<b>", folder, " (", year, ")</b>"), position = "topright")
+    addControl(html = paste0("<b>", class_name, "<br>",
+                             folder, " (", year, ")</b>"), position = "topright")
   if (!is.null(shp_country))
     m <- m %>% addPolylines(data = shp_country, color = "#333333", weight = 1.5, opacity = 1.0, group = "Country")
   if (!is.null(shp_states))
@@ -808,13 +809,13 @@ make_maps_server <- function(input, output, session) {
   output$mp_map1 <- renderLeaflet({
     req(scen1_r())
     cfg <- cfg_r()
-    make_land_leaflet_map(scen1_r(), cfg$code, year_r(), cfg$palette, overlays_r())
+    make_land_leaflet_map(scen1_r(), input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
   })
 
   output$mp_map2 <- renderLeaflet({
     req(scen2_r(), scen2_r() != "None")
     cfg <- cfg_r()
-    make_land_leaflet_map(scen2_r(), cfg$code, year_r(), cfg$palette, overlays_r())
+    make_land_leaflet_map(scen2_r(), input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
   })
 
   output$dl_map1 <- downloadHandler(
