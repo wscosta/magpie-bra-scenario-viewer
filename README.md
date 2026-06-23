@@ -8,13 +8,15 @@ An interactive web application for exploring and comparing land-use scenarios pr
 
 | Tab | What you'll find |
 |-----|-----------------|
-| 🌳 **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG) |
+| 🏞️ **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG) |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane |
 | 🐄 **Livestock** | Ruminant meat production over time |
-| 🗺️ **Maps** | Side-by-side maps comparing two scenarios at 0.5° cell resolution across Brazil |
+| 🌍 **Land Use Maps** | Side-by-side maps comparing two scenarios at 0.5° cell resolution across Brazil |
+| 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
+| 🌱 **Crop Maps** | Soybean, Maize and Sugarcane harvested area maps (rainfed + irrigated) derived from crop share × cropland area |
 
-### 🗺️ Maps tab highlights
+### 🌍 Land Use Maps & 🪓 Deforestation Maps highlights
 - Compare two scenarios visually on interactive maps
 - Toggle geographic overlays on/off: Country border, States, Biomes, Matopiba region, Legal Amazon
 - Download a publication-ready PNG image for each map
