@@ -1036,6 +1036,222 @@ make_defor_server <- function(input, output, session) {
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
 }
 
+# ── Crop Maps infrastructure ──────────────────────────────────────────────────
+crop_map_cfg <- list(
+  "Soybean"   = list(rainfed = "soybean.rainfed",   irrigated = "soybean.irrigated",   palette = "Reds"),
+  "Maize"     = list(rainfed = "maiz.rainfed",       irrigated = "maiz.irrigated",       palette = "Reds"),
+  "Sugarcane" = list(rainfed = "sugr_cane.rainfed",  irrigated = "sugr_cane.irrigated",  palette = "Reds")
+)
+
+mz_crop_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
+  file.exists(file.path("output", s, "cell.land_0.5.mz")) &&
+  file.exists(file.path("output", s, "cell.croparea_0.5_share.mz")))]
+
+crop_map_default_scen1 <- if ("BRA_default" %in% mz_crop_scenarios) "BRA_default" else mz_crop_scenarios[1]
+crop_map_default_scen2 <- if ("BRA_newMap"  %in% mz_crop_scenarios) "BRA_newMap" else
+                          if (length(mz_crop_scenarios) >= 2) mz_crop_scenarios[2] else "None"
+
+.crop_share_cache <- new.env(parent = emptyenv())
+
+load_crop_share_raster <- function(folder) {
+  key <- make.names(folder)
+  if (exists(key, envir = .crop_share_cache)) return(get(key, envir = .crop_share_cache))
+  mz_path <- file.path("output", folder, "cell.croparea_0.5_share.mz")
+  if (!file.exists(mz_path)) return(NULL)
+  message("Reading crop share .mz: ", folder)
+  r <- as.SpatRaster(magclass::read.magpie(mz_path))
+  terra::crs(r) <- "EPSG:4326"
+  r_br <- terra::crop(r, terra::ext(BRAZIL_EXT[1], BRAZIL_EXT[2], BRAZIL_EXT[3], BRAZIL_EXT[4]))
+  brazil_vect <- tryCatch(
+    terra::vect("data/shapefiles/brasil_wgs84.shp"),
+    error = function(e) tryCatch(terra::vect("data/shapefiles/br_states.shp"), error = function(e2) NULL)
+  )
+  if (!is.null(brazil_vect)) r_br <- terra::mask(r_br, brazil_vect)
+  assign(key, r_br, envir = .crop_share_cache)
+  r_br
+}
+
+load_crop_area_raster <- function(folder, rainfed_code, irrigated_code, year) {
+  r_share <- load_crop_share_raster(folder)
+  r_land  <- load_land_raster(folder)          # crop layer already in 1000 ha
+  if (is.null(r_share) || is.null(r_land)) return(NULL)
+  lyr_rf   <- paste0("y", year, "..", rainfed_code)
+  lyr_irr  <- paste0("y", year, "..", irrigated_code)
+  lyr_crop <- paste0("y", year, "..crop")
+  if (!lyr_rf  %in% names(r_share) || !lyr_irr %in% names(r_share)) return(NULL)
+  if (!lyr_crop %in% names(r_land)) return(NULL)
+  (r_share[[lyr_rf]] + r_share[[lyr_irr]]) * r_land[[lyr_crop]]
+}
+
+generate_crop_png <- function(file, scen, crop_name, year, active_overlays) {
+  cfg    <- crop_map_cfg[[crop_name]]
+  r_area <- load_crop_area_raster(scen, cfg$rainfed, cfg$irrigated, year)
+  if (is.null(r_area)) return(invisible(NULL))
+
+  n_col <- length(LAND_BREAKS) - 1
+  cols  <- colorRampPalette(RColorBrewer::brewer.pal(min(9, n_col), cfg$palette))(n_col)
+
+  ov_files <- c(
+    Country        = "data/shapefiles/brasil_wgs84.shp",
+    States         = "data/shapefiles/br_states.shp",
+    Biomes         = "data/shapefiles/br_biomes.shp",
+    Matopiba       = "data/shapefiles/matopiba.shp",
+    `Legal Amazon` = "data/shapefiles/legal_amazonia.shp"
+  )
+  ov_style <- list(
+    Country        = list(col = "#333333", lwd = 1.5, lty = 1),
+    States         = list(col = "gray",    lwd = 0.5, lty = 1),
+    Biomes         = list(col = "black",   lwd = 1.0, lty = 1),
+    Matopiba       = list(col = "#555555", lwd = 1.5, lty = 2),
+    `Legal Amazon` = list(col = "cyan",    lwd = 1.5, lty = 2)
+  )
+
+  png(file, width = 2000, height = 1700, res = 200)
+  on.exit(dev.off())
+  tryCatch({
+    terra::plot(r_area, col = cols, breaks = LAND_BREAKS,
+                mar = c(2, 1, 3, 1),
+                plg = list(x = "bottomright", title = "1000 ha", cex = 0.75),
+                main = "")
+    for (nm in names(ov_files)) {
+      if (nm %in% active_overlays)
+        tryCatch({
+          v <- terra::vect(ov_files[[nm]])
+          plot(v, add = TRUE, border = ov_style[[nm]]$col,
+               lwd = ov_style[[nm]]$lwd, lty = ov_style[[nm]]$lty)
+        }, error = function(e) NULL)
+    }
+    mtext(paste0(crop_name, " Area | ", year, " | ", scen),
+          side = 3, adj = 1, line = 1.8, cex = 0.85, font = 2)
+  }, error = function(e) message("PNG error: ", e$message))
+}
+
+make_crop_leaflet_map <- function(folder, crop_name, year,
+                                  visible_overlays = MAP_OVERLAY_GROUPS) {
+  cfg    <- crop_map_cfg[[crop_name]]
+  r_area <- load_crop_area_raster(folder, cfg$rainfed, cfg$irrigated, year)
+  if (is.null(r_area)) {
+    return(leaflet() %>% addTiles() %>%
+             addControl(paste("No data for", folder), position = "topright"))
+  }
+  pal <- colorBin(cfg$palette, domain = c(0, 310),
+                  bins = LAND_BREAKS, na.color = "transparent")
+  m <- leaflet() %>%
+    addProviderTiles("Esri.WorldGrayCanvas") %>%
+    fitBounds(BRAZIL_EXT[1], BRAZIL_EXT[3], BRAZIL_EXT[2], BRAZIL_EXT[4]) %>%
+    addRasterImage(r_area, colors = pal, opacity = 1.0, project = TRUE) %>%
+    addLegend(pal = pal, values = LAND_BREAKS, title = "1000 ha",
+              position = "bottomright", labFormat = labelFormat(digits = 0)) %>%
+    addControl(html = paste0("<b>", crop_name, " Area<br>",
+                             folder, " (", year, ")</b>"), position = "topright")
+  if (!is.null(shp_country))
+    m <- m %>% addPolylines(data = shp_country, color = "#333333", weight = 1.5, opacity = 1.0, group = "Country")
+  if (!is.null(shp_states))
+    m <- m %>% addPolylines(data = shp_states,  color = "gray",    weight = 0.5, opacity = 0.7, group = "States")
+  if (!is.null(shp_biomes))
+    m <- m %>% addPolylines(data = shp_biomes,   color = "black",   weight = 1.0, opacity = 0.9, group = "Biomes")
+  if (!is.null(shp_matopiba))
+    m <- m %>% addPolylines(data = shp_matopiba, color = "#555555", weight = 1.5, opacity = 1.0,
+                             dashArray = "6, 10", group = "Matopiba")
+  if (!is.null(shp_amazonia))
+    m <- m %>% addPolylines(data = shp_amazonia, color = "cyan",    weight = 1.5, opacity = 1.0,
+                             dashArray = "6, 10", group = "Legal Amazon")
+  for (grp in setdiff(MAP_OVERLAY_GROUPS, visible_overlays))
+    m <- m %>% hideGroup(grp)
+  m
+}
+
+# ── Crop Maps sidebar UI ──────────────────────────────────────────────────────
+crop_maps_sidebar_ui <- function() {
+  tagList(
+    selectInput("cm_scen1", "Scenario 1",
+                choices  = mz_crop_scenarios,
+                selected = crop_map_default_scen1),
+    selectInput("cm_scen2", "Scenario 2",
+                choices  = c("None", mz_crop_scenarios),
+                selected = crop_map_default_scen2),
+    selectInput("cm_crop", "Crop",
+                choices  = names(crop_map_cfg),
+                selected = "Soybean"),
+    selectInput("cm_year", "Year",
+                choices  = LAND_MAP_YEARS,
+                selected = "2020"),
+    hr(),
+    checkboxGroupInput("cm_overlays", "Overlays",
+                       choices  = MAP_OVERLAY_GROUPS,
+                       selected = MAP_OVERLAY_GROUPS_DEFAULT),
+    hr(),
+    tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
+    downloadButton("dl_cm1", "Scenario 1",
+                   style = "width:100%; margin-bottom:4px; font-size:0.78rem;"),
+    conditionalPanel(
+      condition = "input.cm_scen2 !== 'None'",
+      downloadButton("dl_cm2", "Scenario 2",
+                     style = "width:100%; font-size:0.78rem;")
+    )
+  )
+}
+
+# ── Crop Maps server ──────────────────────────────────────────────────────────
+make_crop_maps_server <- function(input, output, session) {
+  scen1_r    <- reactive(input$cm_scen1)
+  scen2_r    <- reactive(input$cm_scen2)
+  crop_r     <- reactive(input$cm_crop)
+  year_r     <- reactive(input$cm_year)
+  overlays_r <- reactive({ x <- input$cm_overlays; if (is.null(x)) MAP_OVERLAY_GROUPS_DEFAULT else x })
+
+  MAP_H <- "calc(100vh - 120px)"
+
+  output$cm_ui <- renderUI({
+    scen2 <- scen2_r()
+    if (is.null(scen2) || scen2 == "None") {
+      leafletOutput("cm_map1", height = MAP_H)
+    } else {
+      fluidRow(
+        column(6, leafletOutput("cm_map1", height = MAP_H)),
+        column(6, leafletOutput("cm_map2", height = MAP_H))
+      )
+    }
+  })
+
+  output$cm_map1 <- renderLeaflet({
+    req(scen1_r())
+    make_crop_leaflet_map(scen1_r(), crop_r(), year_r(), overlays_r())
+  })
+
+  output$cm_map2 <- renderLeaflet({
+    req(scen2_r(), scen2_r() != "None")
+    make_crop_leaflet_map(scen2_r(), crop_r(), year_r(), overlays_r())
+  })
+
+  output$dl_cm1 <- downloadHandler(
+    filename = function() paste0(scen1_r(), "_", crop_r(), "_Area_", year_r(), ".png"),
+    content  = function(file) tryCatch(
+      generate_crop_png(file, scen1_r(), crop_r(), year_r(), overlays_r()),
+      error = function(e) message("dl_cm1 error: ", e$message)
+    )
+  )
+
+  output$dl_cm2 <- downloadHandler(
+    filename = function() paste0(scen2_r(), "_", crop_r(), "_Area_", year_r(), ".png"),
+    content  = function(file) tryCatch(
+      generate_crop_png(file, scen2_r(), crop_r(), year_r(), overlays_r()),
+      error = function(e) message("dl_cm2 error: ", e$message)
+    )
+  )
+
+  observeEvent(input$cm_overlays, {
+    sel <- input$cm_overlays
+    for (map_id in c("cm_map1", "cm_map2")) {
+      p <- leafletProxy(map_id, session)
+      for (grp in MAP_OVERLAY_GROUPS) {
+        if (grp %in% sel) p <- p %>% showGroup(grp)
+        else               p <- p %>% hideGroup(grp)
+      }
+    }
+  }, ignoreNULL = FALSE, ignoreInit = TRUE)
+}
+
 # ── Serve images ──────────────────────────────────────────────────────────────
 addResourcePath("images", normalizePath("data/images", mustWork = FALSE))
 
@@ -1048,6 +1264,9 @@ ui <- page_navbar(
     tags$style(HTML("
       .navbar { background: linear-gradient(90deg, #2E7D32 0%, #C8A000 50%, #002776 100%) !important; }
       .navbar-brand, .navbar .nav-link, .navbar .navbar-text { text-shadow: 0 1px 3px rgba(0,0,0,0.55) !important; }
+      .navbar .nav-link         { color: rgba(255,255,255,0.85) !important; }
+      .navbar .nav-link:hover   { color: rgba(255,255,255,0.97) !important; }
+      .navbar .nav-link.active  { color: rgba(255,255,255,1.00) !important; }
       .navbar .container-fluid   { display: flex !important; flex-wrap: wrap !important; }
       .navbar-brand              { flex: 0 0 100% !important; padding-bottom: 2px; }
       .navbar-collapse           { flex: 0 0 100% !important; }
@@ -1063,7 +1282,7 @@ ui <- page_navbar(
   theme = bs_theme(primary = "#2E7D32", version = 5),
   bg    = "#2E7D32",
 
-  nav_panel(HTML("&#x1F3DE; Land Use"),
+  nav_panel(HTML("&#x1F33F; Land Use"),
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lu", landuse_map, "Land Use Class", "Cropland")),
                    uiOutput("lu_ui"))),
 
@@ -1085,7 +1304,11 @@ ui <- page_navbar(
 
   nav_panel(HTML("&#x1FA93; Deforestation Maps"),
     layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),
-                   uiOutput("df_ui")))
+                   uiOutput("df_ui"))),
+
+  nav_panel(HTML("&#x1F331; Crop Maps"),
+    layout_sidebar(sidebar = sidebar(crop_maps_sidebar_ui()),
+                   uiOutput("cm_ui")))
 )
 
 # ── Server ────────────────────────────────────────────────────────────────────
@@ -1096,6 +1319,7 @@ server <- function(input, output, session) {
   make_tab_server("lv", livestock_map, input, output, session)
   make_maps_server(input, output, session)
   make_defor_server(input, output, session)
+  make_crop_maps_server(input, output, session)
 }
 
 shinyApp(ui, server)
