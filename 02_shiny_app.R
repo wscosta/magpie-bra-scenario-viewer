@@ -659,7 +659,7 @@ load_land_raster <- function(folder) {
 }
 
 MAP_OVERLAY_GROUPS        <- c("Country", "States", "Biomes", "Matopiba", "Legal Amazon")
-MAP_OVERLAY_GROUPS_DEFAULT <- c("Country", "States", "Biomes", "Matopiba")
+MAP_OVERLAY_GROUPS_DEFAULT <- c("Country", "States")
 
 # ── Static PNG generator (for download) ──────────────────────────────────────
 generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) {
