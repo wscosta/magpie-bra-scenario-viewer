@@ -16,10 +16,11 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 | 🌱 **Crop Maps** | Soybean, Maize and Sugarcane harvested area maps (rainfed + irrigated) derived from crop share × cropland area |
 
-### 🌍 Land Use Maps & 🪓 Deforestation Maps highlights
+### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - Compare two scenarios visually on interactive maps
 - Toggle geographic overlays on/off: Country border, States, Biomes, Matopiba region, Legal Amazon
 - Download a publication-ready PNG image for each map
+- With only one scenario selected (Scenario 2 set to "None"), use **Download All** to export every class/year (or crop/year, or period) combination for that scenario as PNGs in one click, saved into `maps/{scenario}/`
 
 ---
 
