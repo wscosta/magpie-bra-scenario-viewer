@@ -30,7 +30,7 @@ available_scenarios <- sort(unique(df_magpie$folder))
 available_types     <- unique(df_magpie$type)   # ASCII, as stored in df_magpie
 
 tab_default_selected <- {
-  s <- intersect(c("BRA_default", "BRA_newMap"), available_scenarios)
+  s <- intersect(c("BRA_capEmissions", "BRA_newMap"), available_scenarios)
   if (length(s) > 0) s else available_scenarios[seq_len(min(2, length(available_scenarios)))]
 }
 
@@ -615,7 +615,7 @@ land_class_cfg <- list(
 mz_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
   file.exists(file.path("output", s, "cell.land_0.5.mz")))]
 
-map_default_scen1 <- if ("BRA_default" %in% mz_scenarios) "BRA_default" else mz_scenarios[1]
+map_default_scen1 <- if ("BRA_capEmissions" %in% mz_scenarios) "BRA_capEmissions" else mz_scenarios[1]
 map_default_scen2 <- if ("BRA_newMap" %in% mz_scenarios) "BRA_newMap" else
                      if (length(mz_scenarios) >= 2) mz_scenarios[2] else "None"
 
@@ -659,7 +659,7 @@ load_land_raster <- function(folder) {
 }
 
 MAP_OVERLAY_GROUPS        <- c("Country", "States", "Biomes", "Matopiba", "Legal Amazon")
-MAP_OVERLAY_GROUPS_DEFAULT <- c("Country", "States")
+MAP_OVERLAY_GROUPS_DEFAULT <- c("States", "Biomes")
 
 # ── Static PNG generator (for download) ──────────────────────────────────────
 generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) {
@@ -1048,7 +1048,7 @@ mz_crop_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
   file.exists(file.path("output", s, "cell.land_0.5.mz")) &&
   file.exists(file.path("output", s, "cell.croparea_0.5_share.mz")))]
 
-crop_map_default_scen1 <- if ("BRA_default" %in% mz_crop_scenarios) "BRA_default" else mz_crop_scenarios[1]
+crop_map_default_scen1 <- if ("BRA_capEmissions" %in% mz_crop_scenarios) "BRA_capEmissions" else mz_crop_scenarios[1]
 crop_map_default_scen2 <- if ("BRA_newMap"  %in% mz_crop_scenarios) "BRA_newMap" else
                           if (length(mz_crop_scenarios) >= 2) mz_crop_scenarios[2] else "None"
 
