@@ -780,6 +780,11 @@ maps_sidebar_ui <- function() {
       condition = "input.mp_scen2 !== 'None'",
       downloadButton("dl_map2", "Scenario 2",
                      style = "width:100%; font-size:0.78rem;")
+    ),
+    conditionalPanel(
+      condition = "input.mp_scen2 === 'None'",
+      actionButton("mp_dl_all", "Download All", icon = icon("download"),
+                   style = "width:100%; font-size:0.78rem;")
     )
   )
 }
@@ -845,6 +850,27 @@ make_maps_server <- function(input, output, session) {
       }
     }
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
+
+  observeEvent(input$mp_dl_all, {
+    scen    <- scen1_r()
+    out_dir <- file.path("maps", scen, "landUse")
+    dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+    classes  <- names(land_class_cfg)
+    combos   <- expand.grid(class = classes, year = LAND_MAP_YEARS, stringsAsFactors = FALSE)
+    ov       <- overlays_r()
+    withProgress(message = paste("Generating Land Use maps for", scen), value = 0, {
+      for (i in seq_len(nrow(combos))) {
+        cls <- combos$class[i]; yr <- combos$year[i]
+        file <- file.path(out_dir, paste0(scen, "_", gsub(" ", "_", cls), "_", yr, ".png"))
+        tryCatch(
+          generate_land_png(file, scen, cls, yr, land_class_cfg[[cls]], ov),
+          error = function(e) message("Download All (Land Use) error: ", e$message)
+        )
+        incProgress(1 / nrow(combos), detail = paste(cls, yr))
+      }
+    })
+    showNotification(paste0(nrow(combos), " maps saved to ", out_dir), type = "message", duration = 8)
+  })
 
 }
 
@@ -966,6 +992,11 @@ defor_sidebar_ui <- function() {
       condition = "input.df_scen2 !== 'None'",
       downloadButton("dl_defor2", "Scenario 2",
                      style = "width:100%; font-size:0.78rem;")
+    ),
+    conditionalPanel(
+      condition = "input.df_scen2 === 'None'",
+      actionButton("df_dl_all", "Download All", icon = icon("download"),
+                   style = "width:100%; font-size:0.78rem;")
     )
   )
 }
@@ -1035,6 +1066,26 @@ make_defor_server <- function(input, output, session) {
       }
     }
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
+
+  observeEvent(input$df_dl_all, {
+    scen    <- scen1_r()
+    out_dir <- file.path("maps", scen, "deforestation")
+    dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+    periods <- names(DEFOR_PERIODS)
+    ov      <- overlays_r()
+    withProgress(message = paste("Generating Deforestation maps for", scen), value = 0, {
+      for (i in seq_along(periods)) {
+        p    <- DEFOR_PERIODS[[periods[i]]]
+        file <- file.path(out_dir, paste0(scen, "_Deforestation_", p["start"], "-", p["end"], ".png"))
+        tryCatch(
+          generate_defor_png(file, scen, p, ov),
+          error = function(e) message("Download All (Deforestation) error: ", e$message)
+        )
+        incProgress(1 / length(periods), detail = periods[i])
+      }
+    })
+    showNotification(paste0(length(periods), " maps saved to ", out_dir), type = "message", duration = 8)
+  })
 }
 
 # ── Crop Maps infrastructure ──────────────────────────────────────────────────
@@ -1189,6 +1240,11 @@ crop_maps_sidebar_ui <- function() {
       condition = "input.cm_scen2 !== 'None'",
       downloadButton("dl_cm2", "Scenario 2",
                      style = "width:100%; font-size:0.78rem;")
+    ),
+    conditionalPanel(
+      condition = "input.cm_scen2 === 'None'",
+      actionButton("cm_dl_all", "Download All", icon = icon("download"),
+                   style = "width:100%; font-size:0.78rem;")
     )
   )
 }
@@ -1251,6 +1307,27 @@ make_crop_maps_server <- function(input, output, session) {
       }
     }
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
+
+  observeEvent(input$cm_dl_all, {
+    scen    <- scen1_r()
+    out_dir <- file.path("maps", scen, "crop")
+    dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+    crops   <- names(crop_map_cfg)
+    combos  <- expand.grid(crop = crops, year = LAND_MAP_YEARS, stringsAsFactors = FALSE)
+    ov      <- overlays_r()
+    withProgress(message = paste("Generating Crop maps for", scen), value = 0, {
+      for (i in seq_len(nrow(combos))) {
+        cr <- combos$crop[i]; yr <- combos$year[i]
+        file <- file.path(out_dir, paste0(scen, "_", cr, "_Area_", yr, ".png"))
+        tryCatch(
+          generate_crop_png(file, scen, cr, yr, ov),
+          error = function(e) message("Download All (Crop) error: ", e$message)
+        )
+        incProgress(1 / nrow(combos), detail = paste(cr, yr))
+      }
+    })
+    showNotification(paste0(nrow(combos), " maps saved to ", out_dir), type = "message", duration = 8)
+  })
 }
 
 # ── Serve images ──────────────────────────────────────────────────────────────
