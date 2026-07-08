@@ -8,13 +8,19 @@ An interactive web application for exploring and comparing land-use scenarios pr
 
 | Tab | What you'll find |
 |-----|-----------------|
-| 🏞️ **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG) |
+| 🏞️ **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG). Switch **Region** to break any class down by Brazil's 6 biomes |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane |
 | 🐄 **Livestock** | Ruminant meat production over time |
 | 🌍 **Land Use Maps** | Side-by-side maps comparing two scenarios at 0.5° cell resolution across Brazil |
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 | 🌱 **Crop Maps** | Soybean, Maize and Sugarcane harvested area maps (rainfed + irrigated) derived from crop share × cropland area |
+
+### 🏞️ Land Use — Region breakdown
+- The **Region** control (Country / Biomes) appears right after **Years** in the Land Use sidebar
+- **Country** is the usual national time series; **Biomes** splits the selected class into 6 side-by-side mini-charts (Amazon, Atlantic Forest, Caatinga, Cerrado, Pampa, Pantanal), one line/bar per scenario in each
+- The table below switches too: rows are grouped by biome (all selected scenarios together), with a **Total** row per scenario at the end — always equal to the national value shown on the Country view
+- Biome data comes from the `cell.land_0.5.mz` cell grid, not the national report — so mini-chart y-axes auto-scale independently (a small biome like Pantanal isn't squashed by Amazon's scale)
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - Compare two scenarios visually on interactive maps
