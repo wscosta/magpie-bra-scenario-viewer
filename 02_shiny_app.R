@@ -32,6 +32,11 @@ magpie_biomes_mapping <- if (file.exists("data/rds/magpieBiomesMapping.rds"))
   readRDS("data/rds/magpieBiomesMapping.rds") else NULL
 BIOME_LEVELS <- c("Amazon", "Atlantic Forest", "Caatinga", "Cerrado", "Pampa", "Pantanal")
 
+# All land-cover elements in cell.land_0.5.mz — the sum of these 7 per cell is
+# the cell's total terrestrial area (used both for the Region = "Biomes"
+# breakdown and for the crop-area raster formula below).
+MZ_LAND_CLASSES <- c("crop", "past", "forestry", "primforest", "secdforest", "urban", "other")
+
 available_scenarios <- sort(unique(df_magpie$folder))
 available_types     <- unique(df_magpie$type)   # ASCII, as stored in df_magpie
 
@@ -91,13 +96,18 @@ emiss_map <- list(
 )
 
 # Crops: per-crop config (area + production); Yield computed as prod/area in t/ha
+# rainfed/irrigated: cell.croparea_0.5_share.mz element codes for this crop,
+# used by the Crop Maps tab and the Region = "Biomes" breakdown on the Crops tab
 crops_cfg <- list(
   "Soybean"   = list(area_df = "Soybean Area",   prod_df = "Soybean Production",
-                     hist_source = "IBGE", moisture = 0.13),
+                     hist_source = "IBGE", moisture = 0.13,
+                     rainfed = "soybean.rainfed",     irrigated = "soybean.irrigated"),
   "Maize"     = list(area_df = "Maize Area",     prod_df = "Maize Production",
-                     hist_source = "IBGE", moisture = 0.15),
+                     hist_source = "IBGE", moisture = 0.15,
+                     rainfed = "maiz.rainfed",         irrigated = "maiz.irrigated"),
   "Sugarcane" = list(area_df = "Sugarcane Area", prod_df = "Sugarcane Production",
-                     hist_source = "IBGE", moisture = 0.5)
+                     hist_source = "IBGE", moisture = 0.5,
+                     rainfed = "sugr_cane.rainfed",    irrigated = "sugr_cane.irrigated")
 )
 
 livestock_map <- list(
@@ -119,19 +129,64 @@ COL_HIST <- "#000000"
 scenario_colors <- setNames(SCENARIO_PALETTE[seq_along(available_scenarios)],
                             available_scenarios)
 
+hex_to_rgba <- function(hex, alpha = 0.25) {
+  r <- strtoi(substr(hex, 2, 3), 16L)
+  g <- strtoi(substr(hex, 4, 5), 16L)
+  b <- strtoi(substr(hex, 6, 7), 16L)
+  sprintf("rgba(%d,%d,%d,%.2f)", r, g, b, alpha)
+}
+
+# Shared scenario/historical trace builders — used by every chart in the app
+# (main tabs, crops, biome mini-charts) so "Area chart" styling (black outline,
+# colour fill at 25% alpha, matching fable-scenario-comparison-brazil) stays
+# consistent everywhere instead of being reimplemented per chart function.
+add_scenario_trace <- function(p, dat, name, col, chart_type, hover) {
+  if (chart_type == "Bar chart") {
+    add_trace(p, data = dat, x = ~year, y = ~value, type = "bar", name = name,
+             marker = list(color = col, line = list(color = "black", width = 1)),
+             hovertemplate = hover)
+  } else if (chart_type == "Area chart") {
+    add_trace(p, data = dat, x = ~year, y = ~value, type = "scatter", mode = "lines",
+             fill = "tozeroy", fillcolor = hex_to_rgba(col, 0.25), name = name,
+             line = list(color = "black", width = 1.5), hovertemplate = hover)
+  } else {
+    add_trace(p, data = dat, x = ~year, y = ~value, type = "scatter", mode = "lines+markers",
+             name = name, line = list(color = col, width = 2),
+             marker = list(color = col, size = 7), hovertemplate = hover)
+  }
+}
+
+add_hist_trace <- function(p, hist_data, name, chart_type, hover) {
+  if (nrow(hist_data) == 0) return(p)
+  if (chart_type == "Bar chart") {
+    add_trace(p, data = hist_data, x = ~year, y = ~value, type = "bar", name = name,
+             marker = list(color = COL_HIST, line = list(color = "black", width = 1)),
+             hovertemplate = hover)
+  } else if (chart_type == "Area chart") {
+    add_trace(p, data = hist_data, x = ~year, y = ~value, type = "scatter", mode = "lines",
+             name = name, line = list(color = "black", width = 1.5, dash = "dash"),
+             hovertemplate = hover)
+  } else {
+    add_trace(p, data = hist_data, x = ~year, y = ~value, type = "scatter", mode = "lines+markers",
+             name = name, line = list(color = COL_HIST, width = 2),
+             marker = list(color = COL_HIST, size = 7), hovertemplate = hover)
+  }
+}
+
 # ── Shared layout helper ──────────────────────────────────────────────────────
 base_layout <- function(p, title_text, x_max, y_range,
                         y_label = "Area (Mha)", barmode = NULL, x_min = 1995L,
-                        zero_line = FALSE, legend_below = FALSE) {
+                        zero_line = FALSE, legend_below = FALSE, show_legend = TRUE) {
   is_bar  <- !is.null(barmode)
   x_range <- if (is_bar) c(x_min - 4, x_max + 4) else c(x_min - 1, x_max + 1)
 
-  legend <- if (legend_below)
-    list(orientation = "h", x = 0.5, y = -0.22, xanchor = "center", yanchor = "top",
-         bgcolor = "white", bordercolor = "black", borderwidth = 1)
-  else
-    list(x = 1.02, y = 1, xanchor = "left", yanchor = "top",
-         bgcolor = "white", bordercolor = "black", borderwidth = 1)
+  legend <- if (!show_legend) NULL
+    else if (legend_below)
+      list(orientation = "h", x = 0.5, y = -0.22, xanchor = "center", yanchor = "top",
+           bgcolor = "white", bordercolor = "black", borderwidth = 1)
+    else
+      list(x = 1.02, y = 1, xanchor = "left", yanchor = "top",
+           bgcolor = "white", bordercolor = "black", borderwidth = 1)
 
   shapes <- list(list(type = "rect", xref = "paper", yref = "paper",
                       x0 = 0, x1 = 1, y0 = 0, y1 = 1,
@@ -155,9 +210,10 @@ base_layout <- function(p, title_text, x_max, y_range,
                   ticks = "outside", ticklen = 6, tickcolor = "white", gridcolor = "#CCCCCC"),
     yaxis  = list(title = y_label, range = y_range,
                   ticks = "outside", ticklen = 6, tickcolor = "white", gridcolor = "#CCCCCC"),
-    legend = legend,
-    margin = if (legend_below) list(l = 70, r = 20, t = 50, b = 90)
-             else                list(l = 70, r = 160, t = 50, b = 50),
+    legend = legend, showlegend = show_legend,
+    margin = if (!show_legend)    list(l = 70, r = 20,  t = 50, b = 50)
+             else if (legend_below) list(l = 70, r = 20,  t = 50, b = 90)
+             else                    list(l = 70, r = 160, t = 50, b = 50),
     shapes = shapes, barmode = barmode,
     bargap = if (is_bar) 0.5 else NULL, bargroupgap = if (is_bar) 0.15 else NULL,
     plot_bgcolor = "white", paper_bgcolor = "white"
@@ -229,8 +285,7 @@ build_biome_landuse <- function(folder) {
     paste(round(magpie_biomes_mapping$x, 4), round(magpie_biomes_mapping$y, 4)))]
 
   years <- magclass::getYears(land, as.integer = TRUE)
-  codes <- intersect(c("crop", "past", "primforest", "secdforest", "forestry", "other", "urban"),
-                     magclass::getNames(land))
+  codes <- intersect(MZ_LAND_CLASSES, magclass::getNames(land))
 
   rows <- list()
   for (code in codes) {
@@ -274,20 +329,14 @@ make_biome_plot <- function(display_name, cfg, folders, x_max, biome, zero_base 
     dat   <- get_biome_scen(display_name, s, x_max, year_min) %>% filter(biome == !!biome)
     col   <- scenario_colors[[s]]
     hover <- paste0("%{x}: <b>%{y:.2f}</b><extra>", s, "</extra>")
-    if (chart_type == "Bar chart") {
-      p <- add_trace(p, data = dat, x = ~year, y = ~value, type = "bar", name = s,
-                     marker = list(color = col, line = list(color = "black", width = 1)),
-                     hovertemplate = hover)
-    } else {
-      p <- add_trace(p, data = dat, x = ~year, y = ~value, type = "scatter",
-                     mode = "lines+markers", name = s,
-                     line = list(color = col, width = 2), marker = list(color = col, size = 6),
-                     hovertemplate = hover)
-    }
+    p <- add_scenario_trace(p, dat, s, col, chart_type, hover)
   }
+  # Legend is shown once, shared above the 6-chart grid (make_scenario_legend_html)
+  # instead of per mini-chart — a per-chart horizontal legend wraps onto a
+  # second line on narrow screens and overlaps the year axis.
   base_layout(p, biome, x_max = x_max, y_range = y_range, y_label = cfg$y_label, x_min = year_min,
               barmode = if (chart_type == "Bar chart") "group" else NULL,
-              legend_below = TRUE)
+              show_legend = FALSE)
 }
 
 # Table rows: grouped by biome first (all selected scenarios for Amazon, then
@@ -371,6 +420,118 @@ calc_crop_y_range <- function(crop_name, indicator, folders, x_max, zero_base = 
   c(y_min, max(all_vals, na.rm = TRUE) + pad)
 }
 
+# ── Region = "Biomes" data helpers (Crops tab, Area indicator only) ──────────
+# cell.croparea_0.5_share.mz has no cell-level production/yield data, so the
+# biome breakdown only applies to "Area". Shares are a fraction of the cell's
+# TOTAL land (see load_crop_area_raster) — not just the "crop" pool.
+.biome_crop_cache <- new.env(parent = emptyenv())
+
+build_biome_croparea <- function(folder) {
+  key <- make.names(folder)
+  if (exists(key, envir = .biome_crop_cache)) return(get(key, envir = .biome_crop_cache))
+
+  land_path  <- file.path("output", folder, "cell.land_0.5.mz")
+  share_path <- file.path("output", folder, "cell.croparea_0.5_share.mz")
+  if (is.null(magpie_biomes_mapping) || !file.exists(land_path) || !file.exists(share_path)) {
+    agg <- tibble(year = integer(), crop = character(), biome = character(), value = numeric())
+    assign(key, agg, envir = .biome_crop_cache)
+    return(agg)
+  }
+
+  land  <- magclass::read.magpie(land_path)    # Mha
+  share <- magclass::read.magpie(share_path)   # dimensionless share of cell's total land
+  years <- intersect(magclass::getYears(land, as.integer = TRUE),
+                     magclass::getYears(share, as.integer = TRUE))
+  land  <- land[, paste0("y", years), ]
+  share <- share[, paste0("y", years), ]
+
+  parts <- strsplit(magclass::getCells(land), "\\.")
+  cx    <- as.numeric(gsub("p", ".", sapply(parts, `[`, 1)))
+  cy    <- as.numeric(gsub("p", ".", sapply(parts, `[`, 2)))
+  iso   <- sapply(parts, `[`, 3)
+  bra   <- which(iso == "BRA")
+
+  biome_of <- magpie_biomes_mapping$biome[match(
+    paste(round(cx[bra], 4), round(cy[bra], 4)),
+    paste(round(magpie_biomes_mapping$x, 4), round(magpie_biomes_mapping$y, 4)))]
+
+  land_codes <- intersect(MZ_LAND_CLASSES, magclass::getNames(land))
+  total_land <- Reduce(`+`, lapply(land_codes, function(cd) as.array(land[bra, , cd])[, , 1]))  # cells x years
+
+  rows <- list()
+  for (crop_name in names(crops_cfg)) {
+    cfg   <- crops_cfg[[crop_name]]
+    codes <- intersect(c(cfg$rainfed, cfg$irrigated), magclass::getNames(share))
+    if (length(codes) == 0) next
+    share_sum <- Reduce(`+`, lapply(codes, function(cd) as.array(share[bra, , cd])[, , 1]))
+    area <- share_sum * total_land   # cells x years, Mha
+    for (j in seq_along(years))
+      rows[[length(rows) + 1]] <- data.frame(
+        year = years[j], crop = crop_name, biome = biome_of, value = area[, j]
+      )
+  }
+  long <- bind_rows(rows)
+  agg  <- long %>% filter(!is.na(biome)) %>%
+    group_by(year, crop, biome) %>% summarise(value = sum(value), .groups = "drop")
+  assign(key, agg, envir = .biome_crop_cache)
+  agg
+}
+
+get_biome_crop_scen <- function(crop_name, folder, x_max) {
+  build_biome_croparea(folder) %>% filter(crop == crop_name, year <= x_max) %>%
+    group_by(year, biome) %>% summarise(value = sum(value), .groups = "drop")
+}
+
+calc_biome_crop_y_range <- function(crop_name, folders, x_max, biome, zero_base = TRUE) {
+  vals <- bind_rows(lapply(folders, function(s)
+    get_biome_crop_scen(crop_name, s, x_max) %>% filter(biome == !!biome)))$value
+  if (length(vals) == 0 || all(is.na(vals))) return(c(0, 1))
+  pad <- diff(range(vals, na.rm = TRUE)) * 0.05
+  if (pad == 0) pad <- max(abs(vals), 1) * 0.05
+  y_min <- if (zero_base && min(vals, na.rm = TRUE) >= 0) 0 else min(vals, na.rm = TRUE) - pad
+  c(y_min, max(vals, na.rm = TRUE) + pad)
+}
+
+make_biome_crop_plot <- function(crop_name, folders, x_max, biome, chart_type = "Line chart",
+                                 zero_base = FALSE) {
+  y_range <- calc_biome_crop_y_range(crop_name, folders, x_max, biome, zero_base)
+  p       <- plot_ly()
+  for (s in folders) {
+    dat   <- get_biome_crop_scen(crop_name, s, x_max) %>% filter(biome == !!biome)
+    col   <- scenario_colors[[s]]
+    hover <- paste0("%{x}: <b>%{y:.2f}</b><extra>", s, "</extra>")
+    p <- add_scenario_trace(p, dat, s, col, chart_type, hover)
+  }
+  base_layout(p, biome, x_max = x_max, y_range = y_range, y_label = "Area (Mha)",
+              barmode = if (chart_type == "Bar chart") "group" else NULL, show_legend = FALSE)
+}
+
+# Rows grouped by biome (all selected scenarios together), then one Total row
+# per scenario at the end — Total is the national "Area" series (get_crop_scen),
+# same as the Country view, so the two Region modes always agree.
+make_biome_crop_tbl <- function(crop_name, folders, x_max) {
+  years <- seq(1995, x_max, 5)
+  rows  <- list()
+  for (b in BIOME_LEVELS) {
+    for (s in folders) {
+      dat <- get_biome_crop_scen(crop_name, s, x_max) %>% filter(biome == b)
+      rows[[paste0(b, " – ", s)]] <- sapply(years, function(y) {
+        v <- dat$value[dat$year == y]; if (length(v) == 0) NA_real_ else v[1]
+      })
+    }
+  }
+  totals <- list()
+  for (s in folders) {
+    tot <- get_crop_scen(crop_name, "Area", s, x_max)
+    totals[[paste0(s, " – Total")]] <- sapply(years, function(y) {
+      v <- tot$value[tot$year == y]; if (length(v) == 0) NA_real_ else v[1]
+    })
+  }
+  df <- as.data.frame(do.call(rbind, c(rows, totals)))
+  colnames(df) <- as.character(years)
+  cbind(` ` = rownames(df), df, stringsAsFactors = FALSE)
+}
+
 # ── Generic plot builder ──────────────────────────────────────────────────────
 make_plot <- function(display_name, cfg, folders, x_max, y_range, chart_type) {
   hist_data <- get_hist_cfg(cfg, x_max)
@@ -380,31 +541,13 @@ make_plot <- function(display_name, cfg, folders, x_max, y_range, chart_type) {
     dat   <- get_scen(cfg, s, x_max)
     col   <- scenario_colors[[s]]
     hover <- paste0("%{x}: <b>%{y:.2f}</b><extra>", s, "</extra>")
-    if (chart_type == "Bar chart") {
-      p <- add_trace(p, data = dat, x = ~year, y = ~value, type = "bar", name = s,
-                     marker = list(color = col, line = list(color = "black", width = 1)),
-                     hovertemplate = hover)
-    } else {
-      p <- add_trace(p, data = dat, x = ~year, y = ~value, type = "scatter",
-                     mode = "lines+markers", name = s,
-                     line = list(color = col, width = 2), marker = list(color = col, size = 7),
-                     hovertemplate = hover)
-    }
+    p <- add_scenario_trace(p, dat, s, col, chart_type, hover)
   }
 
   if (nrow(hist_data) > 0) {
     hn  <- paste0("Historical (", cfg$hist_source, ")")
     hov <- paste0("%{x}: <b>%{y:.2f}</b><extra>", hn, "</extra>")
-    if (chart_type == "Bar chart") {
-      p <- add_trace(p, data = hist_data, x = ~year, y = ~value, type = "bar", name = hn,
-                     marker = list(color = COL_HIST, line = list(color = "black", width = 1)),
-                     hovertemplate = hov)
-    } else {
-      p <- add_trace(p, data = hist_data, x = ~year, y = ~value, type = "scatter",
-                     mode = "lines+markers", name = hn,
-                     line = list(color = COL_HIST, width = 2),
-                     marker = list(color = COL_HIST, size = 7), hovertemplate = hov)
-    }
+    p   <- add_hist_trace(p, hist_data, hn, chart_type, hov)
   }
 
   title <- if (cfg$has_hist) paste0(display_name, ": MAgPIE vs ", cfg$hist_source)
@@ -474,31 +617,13 @@ make_crops_plot <- function(crop_name, indicator, folders, x_max, y_range, chart
     dat   <- get_crop_scen(crop_name, indicator, s, x_max)
     col   <- scenario_colors[[s]]
     hover <- paste0("%{x}: <b>%{y:.2f}</b><extra>", s, "</extra>")
-    if (chart_type == "Bar chart") {
-      p <- add_trace(p, data = dat, x = ~year, y = ~value, type = "bar", name = s,
-                     marker = list(color = col, line = list(color = "black", width = 1)),
-                     hovertemplate = hover)
-    } else {
-      p <- add_trace(p, data = dat, x = ~year, y = ~value, type = "scatter",
-                     mode = "lines+markers", name = s,
-                     line = list(color = col, width = 2), marker = list(color = col, size = 7),
-                     hovertemplate = hover)
-    }
+    p <- add_scenario_trace(p, dat, s, col, chart_type, hover)
   }
 
   if (nrow(hist_data) > 0) {
     hn  <- paste0("Historical (", cfg$hist_source, ")")
     hov <- paste0("%{x}: <b>%{y:.2f}</b><extra>", hn, "</extra>")
-    if (chart_type == "Bar chart") {
-      p <- add_trace(p, data = hist_data, x = ~year, y = ~value, type = "bar", name = hn,
-                     marker = list(color = COL_HIST, line = list(color = "black", width = 1)),
-                     hovertemplate = hov)
-    } else {
-      p <- add_trace(p, data = hist_data, x = ~year, y = ~value, type = "scatter",
-                     mode = "lines+markers", name = hn,
-                     line = list(color = COL_HIST, width = 2),
-                     marker = list(color = COL_HIST, size = 7), hovertemplate = hov)
-    }
+    p   <- add_hist_trace(p, hist_data, hn, chart_type, hov)
   }
 
   base_layout(p, paste0(crop_name, " ", indicator, ": MAgPIE vs ", cfg$hist_source),
@@ -552,6 +677,28 @@ DIFF_LEGEND <- HTML('<span style="font-size:10px; color:#555;">
   <span style="color:#cc0000; font-weight:bold;">&#9632;</span> &gt;20%
 </span>')
 
+# Single shared legend (scenario name + colour) shown once above the 6 biome
+# mini-charts, instead of repeating a legend inside each one — a per-chart
+# horizontal legend wraps onto a second line on narrow screens and overlaps
+# the year axis.
+make_scenario_legend_html <- function(folders) {
+  if (length(folders) == 0) return(NULL)
+  items <- lapply(folders, function(s) {
+    col <- scenario_colors[[s]]
+    tags$span(
+      style = "display:inline-flex; align-items:center; gap:5px; margin:0 14px;",
+      tags$span(style = sprintf(
+        "display:inline-block; width:12px; height:12px; background:%s; border:1px solid black; border-radius:2px;",
+        col)),
+      tags$span(s, style = "font-size:12px;")
+    )
+  })
+  div(style = paste("display:flex; justify-content:center; flex-wrap:wrap;",
+                    "padding:6px; border:1px solid black; border-radius:4px;",
+                    "background:white; margin-bottom:8px;"),
+      items)
+}
+
 tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(tmap)[1],
                           show_region = FALSE) {
   tagList(
@@ -566,16 +713,8 @@ tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(t
       radioButtons(paste0(id, "_region"), "Region",
                    choices = c("Country", "Biomes"), selected = "Country"),
     radioButtons(paste0(id, "_chart"), "Chart type",
-                 choices = c("Line chart", "Bar chart"), selected = "Line chart"),
-    if (show_region) {
-      # Hidden for Region = "Biomes": those mini-charts always auto-scale
-      conditionalPanel(
-        condition = sprintf("input['%s_region'] != 'Biomes'", id),
-        checkboxInput(paste0(id, "_zero"), "Start y-axis at zero", value = TRUE)
-      )
-    } else {
-      checkboxInput(paste0(id, "_zero"), "Start y-axis at zero", value = TRUE)
-    }
+                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart"),
+    checkboxInput(paste0(id, "_zero"), "Start y-axis at zero", value = TRUE)
   )
 }
 
@@ -602,6 +741,13 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
       updateCheckboxInput(session, paste0(id_, "_zero"), value = TRUE)
   }, ignoreInit = TRUE)
 
+  # Default to unchecked when switching to Biomes (6 mini-charts vary hugely in
+  # scale, e.g. Amazon vs Pantanal) and back to checked for Country — but the
+  # user is still free to toggle it either way afterwards.
+  observeEvent(region_r(), {
+    updateCheckboxInput(session, paste0(id_, "_zero"), value = region_r() != "Biomes")
+  }, ignoreInit = TRUE)
+
   output[[paste0(id_, "_ui")]] <- renderUI({
     calib  <- startsWith(input[[paste0(id_, "_years")]], "Calib")
     cfg    <- cfg_r()
@@ -623,6 +769,7 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
     if (biomes) {
       biome_plot <- function(b) plotlyOutput(paste0(id_, "_biome_", make.names(b)), height = "260px")
       grid <- tagList(
+        make_scenario_legend_html(folders_r()),
         fluidRow(column(4, biome_plot(BIOME_LEVELS[1])), column(4, biome_plot(BIOME_LEVELS[2])),
                 column(4, biome_plot(BIOME_LEVELS[3]))),
         fluidRow(column(4, biome_plot(BIOME_LEVELS[4])), column(4, biome_plot(BIOME_LEVELS[5])),
@@ -661,9 +808,8 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
       out_id <- paste0(id_, "_biome_", make.names(biome))
       output[[out_id]] <- renderPlotly({
         req(length(folders_r()) > 0)
-        # Biome magnitudes vary hugely (e.g. Amazon vs Pantanal) — always
-        # auto-scale, ignoring "Start y-axis at zero" (Country region only)
-        make_biome_plot(class_r(), cfg_r(), folders_r(), x_max_r(), biome, zero_base = FALSE,
+        make_biome_plot(class_r(), cfg_r(), folders_r(), x_max_r(), biome,
+                        zero_base = isTRUE(input[[paste0(id_, "_zero")]]),
                         chart_type = input[[paste0(id_, "_chart")]])
       })
     })
@@ -712,8 +858,15 @@ crops_sidebar_ui <- function() {
     radioButtons("cr_years", "Years",
                  choices  = c("All (1995–2050)", "Calibration (1995–2020)"),
                  selected = "All (1995–2050)"),
+    # Only "Area" has cell-level data (cell.croparea_0.5_share.mz) to break
+    # down by biome — Production/Yield have no per-cell source.
+    conditionalPanel(
+      condition = "input.cr_indicator == 'Area'",
+      radioButtons("cr_region", "Region",
+                   choices = c("Country", "Biomes"), selected = "Country")
+    ),
     radioButtons("cr_chart", "Chart type",
-                 choices = c("Line chart", "Bar chart"), selected = "Line chart"),
+                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart"),
     checkboxInput("cr_zero", "Start y-axis at zero", value = TRUE)
   )
 }
@@ -727,29 +880,53 @@ make_crops_server <- function(input, output, session) {
   y_label_r   <- reactive(crop_y_label(indicator_r()))
   y_range_r   <- reactive(calc_crop_y_range(crop_r(), indicator_r(), folders_r(),
                                              x_max_r(), isTRUE(input$cr_zero)))
+  # "Country" unless indicator == "Area" (Biomes has no per-cell Production/Yield data)
+  region_r    <- reactive({
+    v <- input$cr_region
+    if (indicator_r() != "Area" || is.null(v)) "Country" else v
+  })
+
+  # Default to unchecked when switching to Biomes (6 mini-charts vary hugely in
+  # scale) and back to checked for Country — user can still toggle it either way.
+  observeEvent(region_r(), {
+    updateCheckboxInput(session, "cr_zero", value = region_r() != "Biomes")
+  }, ignoreInit = TRUE)
 
   output$cr_ui <- renderUI({
-    calib     <- startsWith(input$cr_years, "Calib")
-    tbl_title <- paste0(crop_r(), " (", y_label_r(), ")")
-    dl        <- downloadButton("cr_dl", "CSV",
-                                style = "padding:2px 8px; font-size:11px; height:24px; line-height:20px;")
+    calib      <- startsWith(input$cr_years, "Calib")
+    biomes     <- region_r() == "Biomes"
+    tbl_title  <- paste0(crop_r(), " (", y_label_r(), ")")
+    dl         <- downloadButton("cr_dl", "CSV",
+                                 style = "padding:2px 8px; font-size:11px; height:24px; line-height:20px;")
+
+    tbl_block <- tagList(
+      div(style = "display:flex; align-items:center; gap:8px;", strong(tbl_title), dl),
+      div(style = "overflow-x:auto; margin-top:6px; font-size:11px;",
+          tableOutput("cr_tbl"))
+    )
+
+    if (biomes) {
+      biome_plot <- function(b) plotlyOutput(paste0("cr_biome_", make.names(b)), height = "260px")
+      grid <- tagList(
+        make_scenario_legend_html(folders_r()),
+        fluidRow(column(4, biome_plot(BIOME_LEVELS[1])), column(4, biome_plot(BIOME_LEVELS[2])),
+                column(4, biome_plot(BIOME_LEVELS[3]))),
+        fluidRow(column(4, biome_plot(BIOME_LEVELS[4])), column(4, biome_plot(BIOME_LEVELS[5])),
+                column(4, biome_plot(BIOME_LEVELS[6])))
+      )
+      return(tagList(grid, fluidRow(column(12, tbl_block))))
+    }
 
     right_col <- if (calib) {
       tagList(
-        div(style = "display:flex; align-items:center; gap:8px;", strong(tbl_title), dl),
-        div(style = "overflow-x:auto; margin-top:6px; font-size:11px;",
-            tableOutput("cr_tbl")),
+        tbl_block,
         strong("Relative Difference vs Historical (%)"),
         div(style = "overflow-x:auto; margin-top:6px; font-size:11px;",
             tableOutput("cr_rdiff")),
         DIFF_LEGEND
       )
     } else {
-      tagList(
-        div(style = "display:flex; align-items:center; gap:8px;", strong(tbl_title), dl),
-        div(style = "overflow-x:auto; margin-top:6px; font-size:11px;",
-            tableOutput("cr_tbl"))
-      )
+      tbl_block
     }
 
     chart_out <- plotlyOutput("cr_plot", height = "460px")
@@ -763,9 +940,25 @@ make_crops_server <- function(input, output, session) {
                     input$cr_chart)
   })
 
+  # One mini-chart per biome (only demanded when Region = "Biomes" is in the DOM)
+  for (b in BIOME_LEVELS) {
+    local({
+      biome  <- b
+      out_id <- paste0("cr_biome_", make.names(biome))
+      output[[out_id]] <- renderPlotly({
+        req(length(folders_r()) > 0)
+        make_biome_crop_plot(crop_r(), folders_r(), x_max_r(), biome, input$cr_chart,
+                            zero_base = isTRUE(input$cr_zero))
+      })
+    })
+  }
+
   output$cr_tbl <- renderTable({
     req(length(folders_r()) > 0)
-    df <- make_crops_tbl(crop_r(), indicator_r(), folders_r(), x_max_r())
+    df <- if (region_r() == "Biomes")
+      make_biome_crop_tbl(crop_r(), folders_r(), x_max_r())
+    else
+      make_crops_tbl(crop_r(), indicator_r(), folders_r(), x_max_r())
     df[] <- lapply(df, function(col) {
       nums <- suppressWarnings(as.numeric(col))
       if (any(!is.na(nums))) ifelse(is.na(nums), NA_character_, sprintf("%.2f", nums)) else col
@@ -775,17 +968,18 @@ make_crops_server <- function(input, output, session) {
      striped = TRUE, hover = TRUE, bordered = TRUE)
 
   output$cr_rdiff <- renderTable({
-    req(length(folders_r()) > 0)
+    req(length(folders_r()) > 0, region_r() != "Biomes")
     make_crops_rdiff(crop_r(), indicator_r(), folders_r())
   }, sanitize.text.function = identity, na = "",
      striped = TRUE, hover = TRUE, bordered = TRUE)
 
   output$cr_dl <- downloadHandler(
     filename = function() paste0(gsub("[^A-Za-z0-9]", "_", crop_r()), "_",
-                                 indicator_r(), "_",
+                                 indicator_r(), if (region_r() == "Biomes") "_biomes" else "", "_",
                                  format(Sys.Date(), "%Y%m%d"), ".csv"),
     content  = function(file) write.csv(
-      make_crops_tbl(crop_r(), indicator_r(), folders_r(), x_max_r()),
+      if (region_r() == "Biomes") make_biome_crop_tbl(crop_r(), folders_r(), x_max_r())
+      else make_crops_tbl(crop_r(), indicator_r(), folders_r(), x_max_r()),
       file, row.names = FALSE)
   )
 }
@@ -1282,11 +1476,9 @@ make_defor_server <- function(input, output, session) {
 }
 
 # ── Crop Maps infrastructure ──────────────────────────────────────────────────
-crop_map_cfg <- list(
-  "Soybean"   = list(rainfed = "soybean.rainfed",   irrigated = "soybean.irrigated",   palette = "Reds"),
-  "Maize"     = list(rainfed = "maiz.rainfed",       irrigated = "maiz.irrigated",       palette = "Reds"),
-  "Sugarcane" = list(rainfed = "sugr_cane.rainfed",  irrigated = "sugr_cane.irrigated",  palette = "Reds")
-)
+# rainfed/irrigated codes come from crops_cfg (single source of truth)
+crop_map_cfg <- lapply(crops_cfg, function(cfg)
+  list(rainfed = cfg$rainfed, irrigated = cfg$irrigated, palette = "Reds"))
 
 mz_crop_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
   file.exists(file.path("output", s, "cell.land_0.5.mz")) &&
@@ -1318,14 +1510,20 @@ load_crop_share_raster <- function(folder) {
 
 load_crop_area_raster <- function(folder, rainfed_code, irrigated_code, year) {
   r_share <- load_crop_share_raster(folder)
-  r_land  <- load_land_raster(folder)          # crop layer already in 1000 ha
+  r_land  <- load_land_raster(folder)          # all land classes, already in 1000 ha
   if (is.null(r_share) || is.null(r_land)) return(NULL)
-  lyr_rf   <- paste0("y", year, "..", rainfed_code)
-  lyr_irr  <- paste0("y", year, "..", irrigated_code)
-  lyr_crop <- paste0("y", year, "..crop")
+  lyr_rf    <- paste0("y", year, "..", rainfed_code)
+  lyr_irr   <- paste0("y", year, "..", irrigated_code)
+  lyr_total <- paste0("y", year, "..", MZ_LAND_CLASSES)
   if (!lyr_rf  %in% names(r_share) || !lyr_irr %in% names(r_share)) return(NULL)
-  if (!lyr_crop %in% names(r_land)) return(NULL)
-  (r_share[[lyr_rf]] + r_share[[lyr_irr]]) * r_land[[lyr_crop]]
+  lyr_total <- lyr_total[lyr_total %in% names(r_land)]
+  if (length(lyr_total) == 0) return(NULL)
+  # cell.croparea_0.5_share.mz shares are a fraction of the CELL'S TOTAL
+  # terrestrial area (crop+past+forestry+primforest+secdforest+urban+other),
+  # not a fraction of the "crop" land pool alone — verified against the
+  # national Croparea report series (was off by ~2-3x using cropland alone).
+  r_cell_total <- sum(r_land[[lyr_total]])
+  (r_share[[lyr_rf]] + r_share[[lyr_irr]]) * r_cell_total
 }
 
 generate_crop_png <- function(file, scen, crop_name, year, active_overlays) {

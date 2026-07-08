@@ -10,17 +10,24 @@ An interactive web application for exploring and comparing land-use scenarios pr
 |-----|-----------------|
 | 🏞️ **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG). Switch **Region** to break any class down by Brazil's 6 biomes |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
-| 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane |
+| 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production over time |
 | 🌍 **Land Use Maps** | Side-by-side maps comparing two scenarios at 0.5° cell resolution across Brazil |
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 | 🌱 **Crop Maps** | Soybean, Maize and Sugarcane harvested area maps (rainfed + irrigated) derived from crop share × cropland area |
+
+### 📈 Chart type
+Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Bar chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap.
 
 ### 🏞️ Land Use — Region breakdown
 - The **Region** control (Country / Biomes) appears right after **Years** in the Land Use sidebar
 - **Country** is the usual national time series; **Biomes** splits the selected class into 6 side-by-side mini-charts (Amazon, Atlantic Forest, Caatinga, Cerrado, Pampa, Pantanal), one line/bar per scenario in each
 - The table below switches too: rows are grouped by biome (all selected scenarios together), with a **Total** row per scenario at the end — always equal to the national value shown on the Country view
 - Biome data comes from the `cell.land_0.5.mz` cell grid, not the national report — so mini-chart y-axes auto-scale independently (a small biome like Pantanal isn't squashed by Amazon's scale)
+
+### 🌾 Crops — Region breakdown
+- Same **Region** control as Land Use, but only available for the **Area** indicator (Production and Yield have no cell-level data to break down by biome)
+- Works the same way: 6 biome mini-charts, a combined table with biome rows + a Total row per scenario matching the Country view exactly
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - Compare two scenarios visually on interactive maps
@@ -93,6 +100,9 @@ This may take a few minutes. Once finished, the app is ready to use.
 | Cropland | IBGE |
 | Pastures and Rangelands | LAPIG |
 | Other Land & Urban area | MapBiomas |
+| CO₂, CH₄ & N₂O emissions (AFOLU and breakdowns) | SEEG |
+| Soybean, Maize & Sugarcane (Area, Production) | IBGE |
+| Ruminant meat production | FAOSTAT |
 
 ---
 
