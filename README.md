@@ -20,7 +20,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Bar chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap.
 
 ### 🏞️ Land Use — Region breakdown
-- The **Region** control (Country / Biomes) appears right after **Years** in the Land Use sidebar
+- The **Region** switch (Country / Biomes) appears right after **Years** in the Land Use sidebar
 - **Country** is the usual national time series; **Biomes** splits the selected class into 6 side-by-side mini-charts (Amazon, Atlantic Forest, Caatinga, Cerrado, Pampa, Pantanal), one line/bar per scenario in each
 - The table below switches too: rows are grouped by biome (all selected scenarios together), with a **Total** row per scenario at the end — always equal to the national value shown on the Country view
 - Biome data comes from the `cell.land_0.5.mz` cell grid, not the national report — so mini-chart y-axes auto-scale independently by default (a small biome like Pantanal isn't squashed by Amazon's scale)
@@ -32,7 +32,7 @@ Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome min
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - Compare two scenarios visually on interactive maps
-- Toggle geographic overlays on/off: Country border, States, Biomes, Matopiba region, Legal Amazon
+- Toggle map **Layers** on/off with sliding switches: Country border, States, Biomes, Matopiba region, Legal Amazon
 - Download a publication-ready PNG image for each map
 - With only one scenario selected (Scenario 2 set to "None"), use **Download All** to export every class/year (or crop/year, or period) combination for that scenario as PNGs in one click, saved into `maps/{scenario}/`
 

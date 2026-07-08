@@ -730,18 +730,17 @@ tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(t
                        choices = available_scenarios, selected = tab_default_selected),
     selectInput(paste0(id, "_class"), class_label,
                 choices = names(tmap), selected = default),
-    radioButtons(paste0(id, "_years"), "Years",
-                 choices  = c("All (1995–2050)", "Calibration (1995–2020)"),
-                 selected = "All (1995–2050)"),
+    div(tags$label("Years", class = "control-label"),
+        input_switch(paste0(id, "_years"), "Calibration Only", value = FALSE)),
     if (show_region)
-      radioButtons(paste0(id, "_region"), "Region",
-                   choices = c("Country", "Biomes"), selected = "Country"),
+      div(tags$label("Region", class = "control-label"),
+          input_switch(paste0(id, "_region"), "Biomes", value = FALSE)),
     div(class = "scale-group",
         tags$label("Scale", class = "control-label"),
         checkboxInput(paste0(id, "_zero"), "Start y-axis at zero", value = TRUE),
         if (show_region)
           conditionalPanel(
-            condition = sprintf("input['%s_region'] == 'Biomes'", id),
+            condition = sprintf("input['%s_region']", id),
             checkboxInput(paste0(id, "_samescale"), "Same scale (0-MAX)", value = FALSE)
           )
     ),
@@ -756,14 +755,14 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
   tmap_      <- tmap
   tbl_prefix_ <- tbl_prefix
 
-  x_max_r   <- reactive({ if (startsWith(input[[paste0(id_, "_years")]], "Calib")) 2020L else 2050L })
+  x_max_r   <- reactive({ if (isTRUE(input[[paste0(id_, "_years")]])) 2020L else 2050L })
   folders_r <- reactive({ s <- input[[paste0(id_, "_scen")]]; if (is.null(s)) character(0) else s })
   class_r   <- reactive(input[[paste0(id_, "_class")]])
   cfg_r     <- reactive(tmap_[[class_r()]])
   y_range_r <- reactive(calc_y_range_all(cfg_r(), folders_r(), x_max_r(),
                                          isTRUE(input[[paste0(id_, "_zero")]])))
   # "Country" unless a Region control exists for this tab (see tab_sidebar_ui show_region)
-  region_r  <- reactive({ v <- input[[paste0(id_, "_region")]]; if (is.null(v)) "Country" else v })
+  region_r  <- reactive(if (isTRUE(input[[paste0(id_, "_region")]])) "Biomes" else "Country")
 
   # Auto-uncheck "start at zero" when variable can be negative (zero_line = TRUE)
   observeEvent(class_r(), {
@@ -792,7 +791,7 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
   }, ignoreInit = TRUE)
 
   output[[paste0(id_, "_ui")]] <- renderUI({
-    calib  <- startsWith(input[[paste0(id_, "_years")]], "Calib")
+    calib  <- isTRUE(input[[paste0(id_, "_years")]])
     cfg    <- cfg_r()
     biomes <- region_r() == "Biomes"
     dl     <- downloadButton(paste0(id_, "_dl"), "CSV",
@@ -899,21 +898,20 @@ crops_sidebar_ui <- function() {
                 choices = names(crops_cfg), selected = names(crops_cfg)[1]),
     radioButtons("cr_indicator", "Indicator",
                  choices = c("Area", "Production", "Yield"), selected = "Area"),
-    radioButtons("cr_years", "Years",
-                 choices  = c("All (1995–2050)", "Calibration (1995–2020)"),
-                 selected = "All (1995–2050)"),
+    div(tags$label("Years", class = "control-label"),
+        input_switch("cr_years", "Calibration Only", value = FALSE)),
     # Only "Area" has cell-level data (cell.croparea_0.5_share.mz) to break
     # down by biome — Production/Yield have no per-cell source.
     conditionalPanel(
       condition = "input.cr_indicator == 'Area'",
-      radioButtons("cr_region", "Region",
-                   choices = c("Country", "Biomes"), selected = "Country")
+      div(tags$label("Region", class = "control-label"),
+          input_switch("cr_region", "Biomes", value = FALSE))
     ),
     div(class = "scale-group",
         tags$label("Scale", class = "control-label"),
         checkboxInput("cr_zero", "Start y-axis at zero", value = TRUE),
         conditionalPanel(
-          condition = "input.cr_indicator == 'Area' && input.cr_region == 'Biomes'",
+          condition = "input.cr_indicator == 'Area' && input.cr_region",
           checkboxInput("cr_samescale", "Same scale (0-MAX)", value = FALSE)
         )
     ),
@@ -924,7 +922,7 @@ crops_sidebar_ui <- function() {
 
 # ── Crops server ──────────────────────────────────────────────────────────────
 make_crops_server <- function(input, output, session) {
-  x_max_r     <- reactive({ if (startsWith(input$cr_years, "Calib")) 2020L else 2050L })
+  x_max_r     <- reactive({ if (isTRUE(input$cr_years)) 2020L else 2050L })
   folders_r   <- reactive({ s <- input$cr_scen; if (is.null(s)) character(0) else s })
   crop_r      <- reactive(input$cr_crop)
   indicator_r <- reactive(input$cr_indicator)
@@ -933,8 +931,7 @@ make_crops_server <- function(input, output, session) {
                                              x_max_r(), isTRUE(input$cr_zero)))
   # "Country" unless indicator == "Area" (Biomes has no per-cell Production/Yield data)
   region_r    <- reactive({
-    v <- input$cr_region
-    if (indicator_r() != "Area" || is.null(v)) "Country" else v
+    if (indicator_r() != "Area" || !isTRUE(input$cr_region)) "Country" else "Biomes"
   })
 
   # Default to unchecked when switching to Biomes (6 mini-charts vary hugely in
@@ -955,7 +952,7 @@ make_crops_server <- function(input, output, session) {
   }, ignoreInit = TRUE)
 
   output$cr_ui <- renderUI({
-    calib      <- startsWith(input$cr_years, "Calib")
+    calib      <- isTRUE(input$cr_years)
     biomes     <- region_r() == "Biomes"
     tbl_title  <- paste0(crop_r(), " (", y_label_r(), ")")
     dl         <- downloadButton("cr_dl", "CSV",
@@ -1111,6 +1108,22 @@ load_land_raster <- function(folder) {
 MAP_OVERLAY_GROUPS        <- c("Country", "States", "Biomes", "Matopiba", "Legal Amazon")
 MAP_OVERLAY_GROUPS_DEFAULT <- c("States", "Biomes")
 
+# One toggle switch per overlay layer (shared by Land Use Maps / Deforestation
+# Maps / Crop Maps sidebars), instead of a single multi-select checkbox group.
+map_layer_switches_ui <- function(prefix) {
+  tagList(
+    tags$label("Layers", class = "control-label"),
+    lapply(MAP_OVERLAY_GROUPS, function(g)
+      input_switch(paste0(prefix, "_ovl_", make.names(g)), g,
+                   value = g %in% MAP_OVERLAY_GROUPS_DEFAULT))
+  )
+}
+
+get_map_layers_r <- function(input, prefix) {
+  MAP_OVERLAY_GROUPS[sapply(MAP_OVERLAY_GROUPS, function(g)
+    isTRUE(input[[paste0(prefix, "_ovl_", make.names(g))]]))]
+}
+
 # ── Static PNG generator (for download) ──────────────────────────────────────
 generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) {
   r_full <- load_land_raster(scen)
@@ -1219,9 +1232,7 @@ maps_sidebar_ui <- function() {
                 choices  = LAND_MAP_YEARS,
                 selected = "2020"),
     hr(),
-    checkboxGroupInput("mp_overlays", "Overlays",
-                       choices  = MAP_OVERLAY_GROUPS,
-                       selected = MAP_OVERLAY_GROUPS_DEFAULT),
+    map_layer_switches_ui("mp"),
     hr(),
     tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
     downloadButton("dl_map1", "Scenario 1",
@@ -1245,7 +1256,7 @@ make_maps_server <- function(input, output, session) {
   scen2_r    <- reactive(input$mp_scen2)
   year_r     <- reactive(input$mp_year)
   cfg_r      <- reactive(land_class_cfg[[input$mp_class]])
-  overlays_r <- reactive({ x <- input$mp_overlays; if (is.null(x)) MAP_OVERLAY_GROUPS_DEFAULT else x })
+  overlays_r <- reactive(get_map_layers_r(input, "mp"))
 
   MAP_H <- "calc(100vh - 120px)"
 
@@ -1431,9 +1442,7 @@ defor_sidebar_ui <- function() {
                  choices  = names(DEFOR_PERIODS),
                  selected = names(DEFOR_PERIODS)[1]),
     hr(),
-    checkboxGroupInput("df_overlays", "Overlays",
-                       choices  = MAP_OVERLAY_GROUPS,
-                       selected = MAP_OVERLAY_GROUPS_DEFAULT),
+    map_layer_switches_ui("df"),
     hr(),
     tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
     downloadButton("dl_defor1", "Scenario 1",
@@ -1456,7 +1465,7 @@ make_defor_server <- function(input, output, session) {
   scen1_r    <- reactive(input$df_scen1)
   scen2_r    <- reactive(input$df_scen2)
   period_r   <- reactive(DEFOR_PERIODS[[input$df_period]])
-  overlays_r <- reactive({ x <- input$df_overlays; if (is.null(x)) MAP_OVERLAY_GROUPS_DEFAULT else x })
+  overlays_r <- reactive(get_map_layers_r(input, "df"))
 
   MAP_H <- "calc(100vh - 120px)"
 
@@ -1683,9 +1692,7 @@ crop_maps_sidebar_ui <- function() {
                 choices  = LAND_MAP_YEARS,
                 selected = "2020"),
     hr(),
-    checkboxGroupInput("cm_overlays", "Overlays",
-                       choices  = MAP_OVERLAY_GROUPS,
-                       selected = MAP_OVERLAY_GROUPS_DEFAULT),
+    map_layer_switches_ui("cm"),
     hr(),
     tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
     downloadButton("dl_cm1", "Scenario 1",
@@ -1709,7 +1716,7 @@ make_crop_maps_server <- function(input, output, session) {
   scen2_r    <- reactive(input$cm_scen2)
   crop_r     <- reactive(input$cm_crop)
   year_r     <- reactive(input$cm_year)
-  overlays_r <- reactive({ x <- input$cm_overlays; if (is.null(x)) MAP_OVERLAY_GROUPS_DEFAULT else x })
+  overlays_r <- reactive(get_map_layers_r(input, "cm"))
 
   MAP_H <- "calc(100vh - 120px)"
 
