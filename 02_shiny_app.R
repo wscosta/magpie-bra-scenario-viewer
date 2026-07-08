@@ -320,10 +320,24 @@ calc_biome_y_range <- function(display_name, folders, x_max, biome, year_min, ze
   c(y_min, max(vals, na.rm = TRUE) + pad)
 }
 
+# "Same scale (0-MAX)": one shared 0-to-max range across all 6 biomes, so the
+# biome with the largest value (usually Amazon) sets the scale for all charts.
+# get_biome_scen() already returns every biome's rows (not filtered), so the
+# max here is the true cross-biome max.
+calc_biome_y_range_shared <- function(display_name, folders, x_max, year_min) {
+  vals <- bind_rows(lapply(folders, get_biome_scen, display_name = display_name,
+                           x_max = x_max, year_min = year_min))$value
+  if (length(vals) == 0 || all(is.na(vals))) return(c(0, 1))
+  pad <- diff(range(vals, na.rm = TRUE)) * 0.05
+  if (pad == 0) pad <- max(abs(vals), 1) * 0.05
+  c(0, max(vals, na.rm = TRUE) + pad)
+}
+
 make_biome_plot <- function(display_name, cfg, folders, x_max, biome, zero_base = TRUE,
-                            chart_type = "Line chart") {
+                            chart_type = "Line chart", same_scale = FALSE) {
   year_min  <- get_year_min(cfg)
-  y_range   <- calc_biome_y_range(display_name, folders, x_max, biome, year_min, zero_base)
+  y_range   <- if (same_scale) calc_biome_y_range_shared(display_name, folders, x_max, year_min)
+               else            calc_biome_y_range(display_name, folders, x_max, biome, year_min, zero_base)
   p         <- plot_ly()
   for (s in folders) {
     dat   <- get_biome_scen(display_name, s, x_max, year_min) %>% filter(biome == !!biome)
@@ -492,9 +506,19 @@ calc_biome_crop_y_range <- function(crop_name, folders, x_max, biome, zero_base 
   c(y_min, max(vals, na.rm = TRUE) + pad)
 }
 
+# "Same scale (0-MAX)" — see calc_biome_y_range_shared for rationale
+calc_biome_crop_y_range_shared <- function(crop_name, folders, x_max) {
+  vals <- bind_rows(lapply(folders, get_biome_crop_scen, crop_name = crop_name, x_max = x_max))$value
+  if (length(vals) == 0 || all(is.na(vals))) return(c(0, 1))
+  pad <- diff(range(vals, na.rm = TRUE)) * 0.05
+  if (pad == 0) pad <- max(abs(vals), 1) * 0.05
+  c(0, max(vals, na.rm = TRUE) + pad)
+}
+
 make_biome_crop_plot <- function(crop_name, folders, x_max, biome, chart_type = "Line chart",
-                                 zero_base = FALSE) {
-  y_range <- calc_biome_crop_y_range(crop_name, folders, x_max, biome, zero_base)
+                                 zero_base = FALSE, same_scale = FALSE) {
+  y_range <- if (same_scale) calc_biome_crop_y_range_shared(crop_name, folders, x_max)
+             else            calc_biome_crop_y_range(crop_name, folders, x_max, biome, zero_base)
   p       <- plot_ly()
   for (s in folders) {
     dat   <- get_biome_crop_scen(crop_name, s, x_max) %>% filter(biome == !!biome)
@@ -712,9 +736,17 @@ tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(t
     if (show_region)
       radioButtons(paste0(id, "_region"), "Region",
                    choices = c("Country", "Biomes"), selected = "Country"),
+    div(class = "scale-group",
+        tags$label("Scale", class = "control-label"),
+        checkboxInput(paste0(id, "_zero"), "Start y-axis at zero", value = TRUE),
+        if (show_region)
+          conditionalPanel(
+            condition = sprintf("input['%s_region'] == 'Biomes'", id),
+            checkboxInput(paste0(id, "_samescale"), "Same scale (0-MAX)", value = FALSE)
+          )
+    ),
     radioButtons(paste0(id, "_chart"), "Chart type",
-                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart"),
-    checkboxInput(paste0(id, "_zero"), "Start y-axis at zero", value = TRUE)
+                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart")
   )
 }
 
@@ -746,6 +778,17 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
   # user is still free to toggle it either way afterwards.
   observeEvent(region_r(), {
     updateCheckboxInput(session, paste0(id_, "_zero"), value = region_r() != "Biomes")
+  }, ignoreInit = TRUE)
+
+  # "Start y-axis at zero" and "Same scale (0-MAX)" are mutually exclusive —
+  # checking one unchecks the other, but both can be off at once.
+  observeEvent(input[[paste0(id_, "_zero")]], {
+    if (isTRUE(input[[paste0(id_, "_zero")]]) && isTRUE(input[[paste0(id_, "_samescale")]]))
+      updateCheckboxInput(session, paste0(id_, "_samescale"), value = FALSE)
+  }, ignoreInit = TRUE)
+  observeEvent(input[[paste0(id_, "_samescale")]], {
+    if (isTRUE(input[[paste0(id_, "_samescale")]]) && isTRUE(input[[paste0(id_, "_zero")]]))
+      updateCheckboxInput(session, paste0(id_, "_zero"), value = FALSE)
   }, ignoreInit = TRUE)
 
   output[[paste0(id_, "_ui")]] <- renderUI({
@@ -810,7 +853,8 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
         req(length(folders_r()) > 0)
         make_biome_plot(class_r(), cfg_r(), folders_r(), x_max_r(), biome,
                         zero_base = isTRUE(input[[paste0(id_, "_zero")]]),
-                        chart_type = input[[paste0(id_, "_chart")]])
+                        chart_type = input[[paste0(id_, "_chart")]],
+                        same_scale = isTRUE(input[[paste0(id_, "_samescale")]]))
       })
     })
   }
@@ -865,9 +909,16 @@ crops_sidebar_ui <- function() {
       radioButtons("cr_region", "Region",
                    choices = c("Country", "Biomes"), selected = "Country")
     ),
+    div(class = "scale-group",
+        tags$label("Scale", class = "control-label"),
+        checkboxInput("cr_zero", "Start y-axis at zero", value = TRUE),
+        conditionalPanel(
+          condition = "input.cr_indicator == 'Area' && input.cr_region == 'Biomes'",
+          checkboxInput("cr_samescale", "Same scale (0-MAX)", value = FALSE)
+        )
+    ),
     radioButtons("cr_chart", "Chart type",
-                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart"),
-    checkboxInput("cr_zero", "Start y-axis at zero", value = TRUE)
+                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart")
   )
 }
 
@@ -890,6 +941,17 @@ make_crops_server <- function(input, output, session) {
   # scale) and back to checked for Country — user can still toggle it either way.
   observeEvent(region_r(), {
     updateCheckboxInput(session, "cr_zero", value = region_r() != "Biomes")
+  }, ignoreInit = TRUE)
+
+  # "Start y-axis at zero" and "Same scale (0-MAX)" are mutually exclusive —
+  # checking one unchecks the other, but both can be off at once.
+  observeEvent(input$cr_zero, {
+    if (isTRUE(input$cr_zero) && isTRUE(input$cr_samescale))
+      updateCheckboxInput(session, "cr_samescale", value = FALSE)
+  }, ignoreInit = TRUE)
+  observeEvent(input$cr_samescale, {
+    if (isTRUE(input$cr_samescale) && isTRUE(input$cr_zero))
+      updateCheckboxInput(session, "cr_zero", value = FALSE)
   }, ignoreInit = TRUE)
 
   output$cr_ui <- renderUI({
@@ -948,7 +1010,8 @@ make_crops_server <- function(input, output, session) {
       output[[out_id]] <- renderPlotly({
         req(length(folders_r()) > 0)
         make_biome_crop_plot(crop_r(), folders_r(), x_max_r(), biome, input$cr_chart,
-                            zero_base = isTRUE(input$cr_zero))
+                            zero_base = isTRUE(input$cr_zero),
+                            same_scale = isTRUE(input$cr_samescale))
       })
     })
   }
@@ -1746,6 +1809,7 @@ ui <- page_navbar(
       .bslib-sidebar-layout > .sidebar                { font-size: 0.8rem; }
       .bslib-sidebar-layout > .sidebar .control-label { font-weight: 600; }
       .selectize-input, .selectize-dropdown           { font-size: 0.8rem !important; }
+      .scale-group .shiny-input-container { margin-bottom: 2px; }
     ")),
   ),
   theme = bs_theme(primary = "#2E7D32", version = 5),
