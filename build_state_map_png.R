@@ -59,8 +59,8 @@ centroids   <- terra::centroids(states_vect)
 # drawn on top of the categorical fill.
 cell_grid <- terra::as.polygons(r, dissolve = FALSE, values = FALSE)
 
-dir.create("maps/mapping", showWarnings = FALSE, recursive = TRUE)
-png("maps/mapping/magpieStatesMapping.png", width = 2000, height = 1700, res = 200)
+dir.create("data/images", showWarnings = FALSE, recursive = TRUE)
+png("data/images/magpieStatesMapping.png", width = 2000, height = 1700, res = 200)
 on.exit(dev.off())
 terra::plot(
   r,

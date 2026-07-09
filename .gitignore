@@ -2,8 +2,7 @@ output/*/
 !output/BRA_default/
 !output/BRA_newMap/
 !output/BRA_capEmissions/
-maps/*/
-!maps/mapping/
+maps/
 data/processed/
 logs/
 .Rhistory

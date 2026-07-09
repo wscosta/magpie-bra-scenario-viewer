@@ -19,6 +19,9 @@ An interactive web application for exploring and comparing land-use scenarios pr
 ### 📈 Chart type
 Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Bar chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap.
 
+### 🔗 Scenario selection is shared across chart tabs
+Turning a scenario on or off in the Land Use, Emissions, Crops, or Livestock sidebar carries over to the other three automatically — pick your scenarios once and they stay the same everywhere.
+
 ### 🏞️ Land Use — Region breakdown
 - The **Region** switch (Country / Biomes) appears right after **Years** in the Land Use sidebar
 - **Country** is the usual national time series; **Biomes** splits the selected class into 6 side-by-side mini-charts (Amazon, Atlantic Forest, Caatinga, Cerrado, Pampa, Pantanal), one line/bar per scenario in each
@@ -32,10 +35,10 @@ Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome min
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - Compare two scenarios visually on interactive maps
+- **Interactive** switch (first control in the sidebar, **off by default**): OFF shows fast pre-rendered static images for the selected scenario(s) — if they don't exist yet, the app generates them automatically the first time for each scenario (with a progress bar showing which map is currently being drawn), then it's instant afterwards. Switch it ON for the live pan/zoom map instead. Static images always show the States + Biomes overlay; the Layers switches are hidden in this mode since the overlay is baked into the image
 - Pick the year (or, on **Deforestation Maps**, the period) from a timeline above the map — ◀ ▶ arrows + a row of buttons — instead of a sidebar dropdown
-- Toggle map **Layers** on/off with sliding switches: Country border, States, Biomes, Matopiba region, Legal Amazon
-- Download a publication-ready PNG image for each map
-- With only one scenario selected (Scenario 2 set to "None"), use **Download All** to export every class/year (or crop/year, or period) combination for that scenario as PNGs in one click, saved into `maps/{scenario}/`
+- Toggle map **Layers** on/off with sliding switches (Interactive mode only): Country border, States, Biomes, Matopiba region, Legal Amazon
+- Each map has its own small **Download PNG** button pinned to its bottom-left corner — no need to dig through the sidebar
 
 ---
 

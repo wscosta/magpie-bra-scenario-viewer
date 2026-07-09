@@ -746,7 +746,8 @@ tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(t
     scenario_switches_ui(id),
     selectInput(paste0(id, "_class"), class_label,
                 choices = names(tmap), selected = default),
-    div(tags$label("Years", class = "control-label"),
+    div(class = "years-group",
+        tags$label("Years", class = "control-label"),
         input_switch(paste0(id, "_years"), "Calibration Only", value = FALSE)),
     if (show_region)
       div(tags$label("Region", class = "control-label"),
@@ -913,7 +914,8 @@ crops_sidebar_ui <- function() {
                 choices = names(crops_cfg), selected = names(crops_cfg)[1]),
     radioButtons("cr_indicator", "Indicator",
                  choices = c("Area", "Production", "Yield"), selected = "Area"),
-    div(tags$label("Years", class = "control-label"),
+    div(class = "years-group",
+        tags$label("Years", class = "control-label"),
         input_switch("cr_years", "Calibration Only", value = FALSE)),
     # Only "Area" has cell-level data (cell.croparea_0.5_share.mz) to break
     # down by biome — Production/Yield have no per-cell source.
@@ -1171,9 +1173,98 @@ map_layer_switches_ui <- function(prefix) {
   )
 }
 
+# Shared by all 3 map tabs — a flex row of 1-2 "slots" (Scenario 1 / Scenario
+# 2), each holding a "frame" (.map-frame) that pairs the map/image (dynamic,
+# via uiOutput("{id}_img1"/"_img2")) with a Download PNG button pinned to one
+# of its corners. Replaces the old sidebar "Download PNG" section and the
+# "Download All" button (removed per user request in favour of
+# one-click-per-image downloads pinned directly to each map).
+#
+# The download buttons are declared here, in the STATIC UI, not inside the
+# renderUI blocks that build "{id}_img1"/"_img2" — a downloadButton created
+# inside renderUI was found (see generate_land_png section) to not reliably
+# register its downloadHandler. conditionalPanel only hides slot 2 via CSS;
+# it doesn't remove it from the DOM, so dl2's handler stays registered too.
+#
+# Using CSS flexbox (not a Bootstrap fluidRow) for .map-stage-row means slot
+# 1 automatically expands to fill the full width when slot 2 is hidden —
+# no reactive/JS coupling needed to keep the single-scenario and
+# two-scenario layouts visually consistent. .map-frame (not .map-slot) is
+# where the button is actually anchored, and is sized to hug the real
+# content (see the CSS comment near .map-stage-row) so the button lands on
+# the map/image itself rather than in blank space around it — see that CSS
+# comment before changing anything here.
+map_stage_ui <- function(id) {
+  div(class = "map-stage-row",
+      div(class = "map-slot",
+          div(class = "map-frame",
+              uiOutput(paste0(id, "_img1")),
+              downloadButton(paste0(id, "_dl1"), "PNG", class = "btn-sm map-dl-btn"))),
+      conditionalPanel(
+        condition = sprintf("input['%s_scen2'] !== 'None'", id),
+        div(class = "map-slot",
+            div(class = "map-frame",
+                uiOutput(paste0(id, "_img2")),
+                downloadButton(paste0(id, "_dl2"), "PNG", class = "btn-sm map-dl-btn")))
+      )
+  )
+}
+
 get_map_layers_r <- function(input, prefix) {
   MAP_OVERLAY_GROUPS[sapply(MAP_OVERLAY_GROUPS, function(g)
     isTRUE(input[[paste0(prefix, "_ovl_", make.names(g))]]))]
+}
+
+# ── Interactive/Static map mode ───────────────────────────────────────────────
+# "Interactive" switch (all 3 map tabs): ON = existing live leaflet rendering,
+# unchanged. OFF = plain <img> tags sourced from
+# maps/{scenario}/{landUse,crop,deforestation}/ — generated on the spot if
+# missing (see ensure_maps_ready). Layers switches
+# are hidden in static mode (the 5 overlays are baked into the PNG pixels at
+# generation time and can't be toggled live afterward), so static-mode PNGs
+# always use a fixed overlay set instead of whatever Layers is currently set to.
+STATIC_MAP_OVERLAYS <- MAP_OVERLAY_GROUPS_DEFAULT   # States + Biomes, fixed
+
+# Generates only the missing files among `file_names` (basenames) into
+# maps/{scen}/{out_subdir}/, showing a blocking, centered, backdrop-dimmed
+# progress box (title + "please wait" wording + a live progress bar + the
+# current map name) while it does.
+#
+# IMPORTANT: this uses withProgress()/incProgress() (style = "old"), NOT
+# repeated showModal() calls. showModal() re-sent in a tight loop does not
+# flush to the browser incrementally — Shiny only flushes it as part of the
+# normal reactive-output cycle, so all ~72 updates land on the client in one
+# burst at the very end of the (synchronous) loop, which is what caused the
+# reported screen "flicker" and apparent freeze. withProgress()/incProgress()
+# use a dedicated `session$sendProgress()` channel specifically designed to
+# flush immediately mid-loop, which is why this progress bar updates
+# smoothly. `style = "old"` renders into `.shiny-progress-container` /
+# `.shiny-progress.open` — different top-level classes from Shiny's default
+# `style = "notification"` (`#shiny-notification-panel` /
+# `.shiny-progress-notification`) — so the CSS below can re-skin this one
+# into a centered modal-like box independently of any other notification.
+#
+# `gen_calls[[i]]` is a zero-arg closure that generates file_names[i] when
+# called; `detail_labels[i]` is the human-readable name shown while it runs
+# (e.g. "Cropland 2020").
+ensure_maps_ready <- function(scen, out_subdir, file_names, gen_calls, label,
+                              detail_labels = file_names) {
+  out_dir <- file.path("maps", scen, out_subdir)
+  dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+  files   <- file.path(out_dir, file_names)
+  missing <- !file.exists(files)
+  if (!any(missing)) return(invisible(TRUE))
+  idx <- which(missing)
+  withProgress(
+    message = paste0("Generating ", label, " maps for ", scen,
+                     "… Please wait, don't leave this tab."),
+    value = 0, style = "old", {
+      for (i in idx) {
+        tryCatch(gen_calls[[i]](), error = function(e) message("Static map error: ", e$message))
+        incProgress(1 / length(idx), detail = detail_labels[i])
+      }
+    })
+  invisible(TRUE)
 }
 
 # ── Static PNG generator (for download) ──────────────────────────────────────
@@ -1223,8 +1314,29 @@ generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) 
       }
     }
     mtext(paste0(class_name, " | ", yr, " | ", scen),
-          side = 3, adj = 1, line = 1.8, cex = 0.85, font = 2)
+          side = 3, adj = 0.5, line = 1.8, cex = 0.85, font = 2)
   }, error = function(e) message("PNG error: ", e$message))
+}
+
+# Static mode (Interactive switch OFF): ensure every class/year PNG exists for
+# `scen`, generating any missing ones with STATIC_MAP_OVERLAYS baked in.
+ensure_land_maps_ready <- function(scen) {
+  combos <- expand.grid(class = names(land_class_cfg), year = LAND_MAP_YEARS,
+                        stringsAsFactors = FALSE)
+  file_names <- paste0(scen, "_", gsub(" ", "_", combos$class), "_", combos$year, ".png")
+  gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
+    cls <- combos$class[i]; yr <- combos$year[i]
+    function() generate_land_png(file.path("maps", scen, "landUse", file_names[i]),
+                                 scen, cls, yr, land_class_cfg[[cls]], STATIC_MAP_OVERLAYS)
+  })
+  ensure_maps_ready(scen, "landUse", file_names, gen_calls, "Land Use",
+                   detail_labels = paste(combos$class, combos$year))
+}
+
+static_land_img <- function(scen, cls, yr) {
+  tags$img(src = file.path("maps", scen, "landUse",
+                           paste0(scen, "_", gsub(" ", "_", cls), "_", yr, ".png")),
+           class = "static-map-img")
 }
 
 make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_name,
@@ -1271,6 +1383,7 @@ make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_
 # ── Maps sidebar UI ───────────────────────────────────────────────────────────
 maps_sidebar_ui <- function() {
   tagList(
+    input_switch("mp_interactive", "Interactive", value = FALSE),
     selectInput("mp_scen1", "Scenario 1",
                 choices  = mz_scenarios,
                 selected = map_default_scen1),
@@ -1280,20 +1393,7 @@ maps_sidebar_ui <- function() {
     selectInput("mp_class", "Land Use Class",
                 choices  = names(land_class_cfg),
                 selected = "Cropland"),
-    map_layer_switches_ui("mp"),
-    tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
-    downloadButton("dl_map1", "Scenario 1",
-                   style = "width:100%; margin-bottom:4px; font-size:0.78rem;"),
-    conditionalPanel(
-      condition = "input.mp_scen2 !== 'None'",
-      downloadButton("dl_map2", "Scenario 2",
-                     style = "width:100%; font-size:0.78rem;")
-    ),
-    conditionalPanel(
-      condition = "input.mp_scen2 === 'None'",
-      actionButton("mp_dl_all", "Download All", icon = icon("download"),
-                   style = "width:100%; font-size:0.78rem;")
-    )
+    conditionalPanel(condition = "input.mp_interactive", map_layer_switches_ui("mp"))
   )
 }
 
@@ -1306,17 +1406,30 @@ make_maps_server <- function(input, output, session) {
   cfg_r      <- reactive(land_class_cfg[[input$mp_class]])
   overlays_r <- reactive(get_map_layers_r(input, "mp"))
 
-  MAP_H <- "calc(100vh - 120px)"
+  # Just the *initial* height, painted before the page has laid out — the
+  # resizeLeafletMaps() JS in tags$head() immediately measures the real
+  # available space and corrects it exactly (see the comment there for why a
+  # guessed px offset alone isn't reliable enough here).
+  MAP_H <- "calc(100vh - 150px)"
 
-  output$mp_ui <- renderUI({
-    scen2 <- scen2_r()
-    if (is.null(scen2) || scen2 == "None") {
+  output$mp_img1 <- renderUI({
+    req(scen1_r())
+    if (isTRUE(input$mp_interactive)) {
       leafletOutput("mp_map1", height = MAP_H)
     } else {
-      fluidRow(
-        column(6, leafletOutput("mp_map1", height = MAP_H)),
-        column(6, leafletOutput("mp_map2", height = MAP_H))
-      )
+      ensure_land_maps_ready(scen1_r())
+      static_land_img(scen1_r(), input$mp_class, year_r())
+    }
+  })
+
+  output$mp_img2 <- renderUI({
+    scen2 <- scen2_r()
+    req(scen2, scen2 != "None")
+    if (isTRUE(input$mp_interactive)) {
+      leafletOutput("mp_map2", height = MAP_H)
+    } else {
+      ensure_land_maps_ready(scen2)
+      static_land_img(scen2, input$mp_class, year_r())
     }
   })
 
@@ -1332,19 +1445,19 @@ make_maps_server <- function(input, output, session) {
     make_land_leaflet_map(scen2_r(), input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
   })
 
-  output$dl_map1 <- downloadHandler(
+  output$mp_dl1 <- downloadHandler(
     filename = function() paste0(scen1_r(), "_", gsub(" ", "_", input$mp_class), "_", year_r(), ".png"),
     content  = function(file) tryCatch(
       generate_land_png(file, scen1_r(), input$mp_class, year_r(), cfg_r(), overlays_r()),
-      error = function(e) message("dl_map1 error: ", e$message)
+      error = function(e) message("mp_dl1 error: ", e$message)
     )
   )
 
-  output$dl_map2 <- downloadHandler(
+  output$mp_dl2 <- downloadHandler(
     filename = function() paste0(scen2_r(), "_", gsub(" ", "_", input$mp_class), "_", year_r(), ".png"),
     content  = function(file) tryCatch(
       generate_land_png(file, scen2_r(), input$mp_class, year_r(), cfg_r(), overlays_r()),
-      error = function(e) message("dl_map2 error: ", e$message)
+      error = function(e) message("mp_dl2 error: ", e$message)
     )
   )
 
@@ -1359,27 +1472,6 @@ make_maps_server <- function(input, output, session) {
       }
     }
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
-
-  observeEvent(input$mp_dl_all, {
-    scen    <- scen1_r()
-    out_dir <- file.path("maps", scen, "landUse")
-    dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
-    classes  <- names(land_class_cfg)
-    combos   <- expand.grid(class = classes, year = LAND_MAP_YEARS, stringsAsFactors = FALSE)
-    ov       <- overlays_r()
-    withProgress(message = paste("Generating Land Use maps for", scen), value = 0, {
-      for (i in seq_len(nrow(combos))) {
-        cls <- combos$class[i]; yr <- combos$year[i]
-        file <- file.path(out_dir, paste0(scen, "_", gsub(" ", "_", cls), "_", yr, ".png"))
-        tryCatch(
-          generate_land_png(file, scen, cls, yr, land_class_cfg[[cls]], ov),
-          error = function(e) message("Download All (Land Use) error: ", e$message)
-        )
-        incProgress(1 / nrow(combos), detail = paste(cls, yr))
-      }
-    })
-    showNotification(paste0(nrow(combos), " maps saved to ", out_dir), type = "message", duration = 8)
-  })
 
 }
 
@@ -1439,8 +1531,31 @@ generate_defor_png <- function(file, scen, period, active_overlays) {
         }, error = function(e) NULL)
     }
     mtext(paste0("Primary Forest Loss/Gain | ", period["start"], "–", period["end"], " | ", scen),
-          side = 3, adj = 1, line = 1.8, cex = 0.85, font = 2)
+          side = 3, adj = 0.5, line = 1.8, cex = 0.85, font = 2)
   }, error = function(e) message("PNG error: ", e$message))
+}
+
+# Static mode (Interactive switch OFF): ensure every period PNG exists for `scen`.
+ensure_defor_maps_ready <- function(scen) {
+  periods    <- names(DEFOR_PERIODS)
+  file_names <- vapply(periods, function(p) {
+    pr <- DEFOR_PERIODS[[p]]
+    paste0(scen, "_Deforestation_", pr["start"], "-", pr["end"], ".png")
+  }, character(1))
+  gen_calls <- lapply(seq_along(periods), function(i) {
+    pr <- DEFOR_PERIODS[[periods[i]]]
+    function() generate_defor_png(file.path("maps", scen, "deforestation", file_names[i]),
+                                  scen, pr, STATIC_MAP_OVERLAYS)
+  })
+  ensure_maps_ready(scen, "deforestation", file_names, gen_calls, "Deforestation",
+                   detail_labels = periods)
+}
+
+static_defor_img <- function(scen, period_label) {
+  p <- DEFOR_PERIODS[[period_label]]
+  tags$img(src = file.path("maps", scen, "deforestation",
+                           paste0(scen, "_Deforestation_", p["start"], "-", p["end"], ".png")),
+           class = "static-map-img")
 }
 
 make_defor_leaflet_map <- function(folder, year_start, year_end,
@@ -1480,26 +1595,14 @@ make_defor_leaflet_map <- function(folder, year_start, year_end,
 # ── Deforestation sidebar UI ──────────────────────────────────────────────────
 defor_sidebar_ui <- function() {
   tagList(
+    input_switch("df_interactive", "Interactive", value = FALSE),
     selectInput("df_scen1", "Scenario 1",
                 choices  = mz_scenarios,
                 selected = map_default_scen1),
     selectInput("df_scen2", "Scenario 2",
                 choices  = c("None", mz_scenarios),
                 selected = map_default_scen2),
-    map_layer_switches_ui("df"),
-    tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
-    downloadButton("dl_defor1", "Scenario 1",
-                   style = "width:100%; margin-bottom:4px; font-size:0.78rem;"),
-    conditionalPanel(
-      condition = "input.df_scen2 !== 'None'",
-      downloadButton("dl_defor2", "Scenario 2",
-                     style = "width:100%; font-size:0.78rem;")
-    ),
-    conditionalPanel(
-      condition = "input.df_scen2 === 'None'",
-      actionButton("df_dl_all", "Download All", icon = icon("download"),
-                   style = "width:100%; font-size:0.78rem;")
-    )
+    conditionalPanel(condition = "input.df_interactive", map_layer_switches_ui("df"))
   )
 }
 
@@ -1511,17 +1614,30 @@ make_defor_server <- function(input, output, session) {
   period_r   <- reactive(DEFOR_PERIODS[[input$df_period]])
   overlays_r <- reactive(get_map_layers_r(input, "df"))
 
-  MAP_H <- "calc(100vh - 120px)"
+  # Just the *initial* height, painted before the page has laid out — the
+  # resizeLeafletMaps() JS in tags$head() immediately measures the real
+  # available space and corrects it exactly (see the comment there for why a
+  # guessed px offset alone isn't reliable enough here).
+  MAP_H <- "calc(100vh - 150px)"
 
-  output$df_ui <- renderUI({
-    scen2 <- scen2_r()
-    if (is.null(scen2) || scen2 == "None") {
+  output$df_img1 <- renderUI({
+    req(scen1_r())
+    if (isTRUE(input$df_interactive)) {
       leafletOutput("df_map1", height = MAP_H)
     } else {
-      fluidRow(
-        column(6, leafletOutput("df_map1", height = MAP_H)),
-        column(6, leafletOutput("df_map2", height = MAP_H))
-      )
+      ensure_defor_maps_ready(scen1_r())
+      static_defor_img(scen1_r(), input$df_period)
+    }
+  })
+
+  output$df_img2 <- renderUI({
+    scen2 <- scen2_r()
+    req(scen2, scen2 != "None")
+    if (isTRUE(input$df_interactive)) {
+      leafletOutput("df_map2", height = MAP_H)
+    } else {
+      ensure_defor_maps_ready(scen2)
+      static_defor_img(scen2, input$df_period)
     }
   })
 
@@ -1537,25 +1653,25 @@ make_defor_server <- function(input, output, session) {
     make_defor_leaflet_map(scen2_r(), p["start"], p["end"], overlays_r())
   })
 
-  output$dl_defor1 <- downloadHandler(
+  output$df_dl1 <- downloadHandler(
     filename = function() {
       p <- period_r()
       paste0(scen1_r(), "_Deforestation_", p["start"], "-", p["end"], ".png")
     },
     content = function(file) tryCatch(
       generate_defor_png(file, scen1_r(), period_r(), overlays_r()),
-      error = function(e) message("dl_defor1 error: ", e$message)
+      error = function(e) message("df_dl1 error: ", e$message)
     )
   )
 
-  output$dl_defor2 <- downloadHandler(
+  output$df_dl2 <- downloadHandler(
     filename = function() {
       p <- period_r()
       paste0(scen2_r(), "_Deforestation_", p["start"], "-", p["end"], ".png")
     },
     content = function(file) tryCatch(
       generate_defor_png(file, scen2_r(), period_r(), overlays_r()),
-      error = function(e) message("dl_defor2 error: ", e$message)
+      error = function(e) message("df_dl2 error: ", e$message)
     )
   )
 
@@ -1569,26 +1685,6 @@ make_defor_server <- function(input, output, session) {
       }
     }
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
-
-  observeEvent(input$df_dl_all, {
-    scen    <- scen1_r()
-    out_dir <- file.path("maps", scen, "deforestation")
-    dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
-    periods <- names(DEFOR_PERIODS)
-    ov      <- overlays_r()
-    withProgress(message = paste("Generating Deforestation maps for", scen), value = 0, {
-      for (i in seq_along(periods)) {
-        p    <- DEFOR_PERIODS[[periods[i]]]
-        file <- file.path(out_dir, paste0(scen, "_Deforestation_", p["start"], "-", p["end"], ".png"))
-        tryCatch(
-          generate_defor_png(file, scen, p, ov),
-          error = function(e) message("Download All (Deforestation) error: ", e$message)
-        )
-        incProgress(1 / length(periods), detail = periods[i])
-      }
-    })
-    showNotification(paste0(length(periods), " maps saved to ", out_dir), type = "message", duration = 8)
-  })
 }
 
 # ── Crop Maps infrastructure ──────────────────────────────────────────────────
@@ -1681,8 +1777,28 @@ generate_crop_png <- function(file, scen, crop_name, year, active_overlays) {
         }, error = function(e) NULL)
     }
     mtext(paste0(crop_name, " Area | ", year, " | ", scen),
-          side = 3, adj = 1, line = 1.8, cex = 0.85, font = 2)
+          side = 3, adj = 0.5, line = 1.8, cex = 0.85, font = 2)
   }, error = function(e) message("PNG error: ", e$message))
+}
+
+# Static mode (Interactive switch OFF): ensure every crop/year PNG exists for `scen`.
+ensure_crop_maps_ready <- function(scen) {
+  combos <- expand.grid(crop = names(crop_map_cfg), year = LAND_MAP_YEARS,
+                        stringsAsFactors = FALSE)
+  file_names <- paste0(scen, "_", combos$crop, "_Area_", combos$year, ".png")
+  gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
+    cr <- combos$crop[i]; yr <- combos$year[i]
+    function() generate_crop_png(file.path("maps", scen, "crop", file_names[i]),
+                                 scen, cr, yr, STATIC_MAP_OVERLAYS)
+  })
+  ensure_maps_ready(scen, "crop", file_names, gen_calls, "Crop",
+                   detail_labels = paste(combos$crop, combos$year))
+}
+
+static_crop_img <- function(scen, crop_name, yr) {
+  tags$img(src = file.path("maps", scen, "crop",
+                           paste0(scen, "_", crop_name, "_Area_", yr, ".png")),
+           class = "static-map-img")
 }
 
 make_crop_leaflet_map <- function(folder, crop_name, year,
@@ -1723,6 +1839,7 @@ make_crop_leaflet_map <- function(folder, crop_name, year,
 # ── Crop Maps sidebar UI ──────────────────────────────────────────────────────
 crop_maps_sidebar_ui <- function() {
   tagList(
+    input_switch("cm_interactive", "Interactive", value = FALSE),
     selectInput("cm_scen1", "Scenario 1",
                 choices  = mz_crop_scenarios,
                 selected = crop_map_default_scen1),
@@ -1732,20 +1849,7 @@ crop_maps_sidebar_ui <- function() {
     selectInput("cm_crop", "Crop",
                 choices  = names(crop_map_cfg),
                 selected = "Soybean"),
-    map_layer_switches_ui("cm"),
-    tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
-    downloadButton("dl_cm1", "Scenario 1",
-                   style = "width:100%; margin-bottom:4px; font-size:0.78rem;"),
-    conditionalPanel(
-      condition = "input.cm_scen2 !== 'None'",
-      downloadButton("dl_cm2", "Scenario 2",
-                     style = "width:100%; font-size:0.78rem;")
-    ),
-    conditionalPanel(
-      condition = "input.cm_scen2 === 'None'",
-      actionButton("cm_dl_all", "Download All", icon = icon("download"),
-                   style = "width:100%; font-size:0.78rem;")
-    )
+    conditionalPanel(condition = "input.cm_interactive", map_layer_switches_ui("cm"))
   )
 }
 
@@ -1758,17 +1862,30 @@ make_crop_maps_server <- function(input, output, session) {
   year_r     <- reactive(input$cm_year)
   overlays_r <- reactive(get_map_layers_r(input, "cm"))
 
-  MAP_H <- "calc(100vh - 120px)"
+  # Just the *initial* height, painted before the page has laid out — the
+  # resizeLeafletMaps() JS in tags$head() immediately measures the real
+  # available space and corrects it exactly (see the comment there for why a
+  # guessed px offset alone isn't reliable enough here).
+  MAP_H <- "calc(100vh - 150px)"
 
-  output$cm_ui <- renderUI({
-    scen2 <- scen2_r()
-    if (is.null(scen2) || scen2 == "None") {
+  output$cm_img1 <- renderUI({
+    req(scen1_r())
+    if (isTRUE(input$cm_interactive)) {
       leafletOutput("cm_map1", height = MAP_H)
     } else {
-      fluidRow(
-        column(6, leafletOutput("cm_map1", height = MAP_H)),
-        column(6, leafletOutput("cm_map2", height = MAP_H))
-      )
+      ensure_crop_maps_ready(scen1_r())
+      static_crop_img(scen1_r(), crop_r(), year_r())
+    }
+  })
+
+  output$cm_img2 <- renderUI({
+    scen2 <- scen2_r()
+    req(scen2, scen2 != "None")
+    if (isTRUE(input$cm_interactive)) {
+      leafletOutput("cm_map2", height = MAP_H)
+    } else {
+      ensure_crop_maps_ready(scen2)
+      static_crop_img(scen2, crop_r(), year_r())
     }
   })
 
@@ -1782,19 +1899,19 @@ make_crop_maps_server <- function(input, output, session) {
     make_crop_leaflet_map(scen2_r(), crop_r(), year_r(), overlays_r())
   })
 
-  output$dl_cm1 <- downloadHandler(
+  output$cm_dl1 <- downloadHandler(
     filename = function() paste0(scen1_r(), "_", crop_r(), "_Area_", year_r(), ".png"),
     content  = function(file) tryCatch(
       generate_crop_png(file, scen1_r(), crop_r(), year_r(), overlays_r()),
-      error = function(e) message("dl_cm1 error: ", e$message)
+      error = function(e) message("cm_dl1 error: ", e$message)
     )
   )
 
-  output$dl_cm2 <- downloadHandler(
+  output$cm_dl2 <- downloadHandler(
     filename = function() paste0(scen2_r(), "_", crop_r(), "_Area_", year_r(), ".png"),
     content  = function(file) tryCatch(
       generate_crop_png(file, scen2_r(), crop_r(), year_r(), overlays_r()),
-      error = function(e) message("dl_cm2 error: ", e$message)
+      error = function(e) message("cm_dl2 error: ", e$message)
     )
   )
 
@@ -1808,31 +1925,15 @@ make_crop_maps_server <- function(input, output, session) {
       }
     }
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
-
-  observeEvent(input$cm_dl_all, {
-    scen    <- scen1_r()
-    out_dir <- file.path("maps", scen, "crop")
-    dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
-    crops   <- names(crop_map_cfg)
-    combos  <- expand.grid(crop = crops, year = LAND_MAP_YEARS, stringsAsFactors = FALSE)
-    ov      <- overlays_r()
-    withProgress(message = paste("Generating Crop maps for", scen), value = 0, {
-      for (i in seq_len(nrow(combos))) {
-        cr <- combos$crop[i]; yr <- combos$year[i]
-        file <- file.path(out_dir, paste0(scen, "_", cr, "_Area_", yr, ".png"))
-        tryCatch(
-          generate_crop_png(file, scen, cr, yr, ov),
-          error = function(e) message("Download All (Crop) error: ", e$message)
-        )
-        incProgress(1 / nrow(combos), detail = paste(cr, yr))
-      }
-    })
-    showNotification(paste0(nrow(combos), " maps saved to ", out_dir), type = "message", duration = 8)
-  })
 }
 
 # ── Serve images ──────────────────────────────────────────────────────────────
 addResourcePath("images", normalizePath("data/images", mustWork = FALSE))
+# addResourcePath() requires the directory to already exist — on a first-ever
+# run (fresh clone, nothing generated yet) "maps/" doesn't exist and this
+# throws "Couldn't normalize path in addResourcePath" at startup.
+dir.create("maps", showWarnings = FALSE)
+addResourcePath("maps", normalizePath("maps", mustWork = FALSE))
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 ui <- page_navbar(
@@ -1840,6 +1941,61 @@ ui <- page_navbar(
   window_title = "MAgPIE-Brazil Scenario Viewer",
   header = tags$head(
     tags$link(rel = "icon", type = "image/svg+xml", href = "images/favicon.svg"),
+    # Both map/image content types (Interactive ON = leaflet, OFF = static
+    # <img>) are sized by JS measurement, not a guessed `calc(100vh - Npx)`
+    # offset — a fixed px offset can never be exact, since it depends on the
+    # navbar's actual wrapped height (this app's navbar renders as 2 rows via
+    # custom flex CSS), the timeline row's height, font/zoom settings, etc.
+    # For leaflet, two attempts at guessing a bigger offset (120px, then
+    # 150px) both still left the map taller than the viewport. The static
+    # <img>'s `max-height: calc(100vh - 120px)` CSS looked fine at first
+    # because it's usually width- (not height-) constrained in practice — but
+    # with only 1 scenario selected the image gets the full row width and
+    # *does* become height-limited, hitting that same too-generous 120px
+    # budget and overflowing exactly like leaflet did.
+    #
+    # resizeMapFrames() measures the real gap directly for every mounted map:
+    # for leaflet widgets, sets `el.style.height` to exactly
+    # `window.innerHeight - (its own top position) - a small bottom margin`,
+    # then calls Leaflet's own `map.invalidateSize()` (the R `leaflet`
+    # package has no `invalidateSize()` proxy method, so this has to reach
+    # Leaflet's JS object directly via `HTMLWidgets.find(...).getMap()`); for
+    # static `<img>`s, sets `el.style.maxHeight` (not a forced `height` — the
+    # image should still be free to come out shorter than that when it's
+    # width-, not height-, constrained) to the same measured value. `MAP_H`
+    # (leaflet, in each map server function) and `.static-map-img`'s CSS
+    # `max-height` are both still set — they're just the *initial* paint
+    # value before this JS runs and corrects it exactly.
+    #
+    # Runs on window resize, and on every Shiny `shiny:value` event (fires
+    # whenever any output re-renders) rather than being wired to specific
+    # reactive triggers server-side — this one JS pass automatically also
+    # covers the case a map's *container width* changes via pure CSS reflow
+    # (e.g. Scenario 2 toggled on/off resizing the other map's slot), which
+    # neither Leaflet nor a plain `<img>`'s max-height notices on its own,
+    # without needing a dedicated per-tab server-side observer for it.
+    tags$script(HTML("
+      function resizeMapFrames() {
+        document.querySelectorAll('.map-frame .leaflet.html-widget').forEach(function(el) {
+          var top = el.getBoundingClientRect().top;
+          var h = window.innerHeight - top - 12;
+          if (h > 100) el.style.height = h + 'px';
+          var widget = HTMLWidgets.find('#' + el.id);
+          if (widget && widget.getMap) {
+            var map = widget.getMap();
+            if (map) map.invalidateSize();
+          }
+        });
+        document.querySelectorAll('.map-frame .static-map-img').forEach(function(el) {
+          var top = el.getBoundingClientRect().top;
+          var h = window.innerHeight - top - 12;
+          if (h > 100) el.style.maxHeight = h + 'px';
+        });
+      }
+      window.addEventListener('resize', resizeMapFrames);
+      $(document).on('shiny:value', function(ev) { setTimeout(resizeMapFrames, 0); });
+      $(document).on('shiny:connected', function(ev) { setTimeout(resizeMapFrames, 200); });
+    ")),
     tags$style(HTML("
       .navbar { background: linear-gradient(90deg, #2E7D32 0%, #C8A000 50%, #002776 100%) !important; }
       .navbar-brand, .navbar .nav-link, .navbar .navbar-text { text-shadow: 0 1px 3px rgba(0,0,0,0.55) !important; }
@@ -1869,6 +2025,9 @@ ui <- page_navbar(
          Period now lives in the timeline above the map, not the sidebar,
          so Layers directly follows the class/crop dropdown in all 3 tabs). */
       .layers-group-mp, .layers-group-cm, .layers-group-df { margin-top: 8px; }
+      /* Same breathing room before Years in the chart tabs (Land Use /
+         Emissions / Crops / Livestock) as Layers gets in the map tabs. */
+      .years-group { margin-top: 8px; }
       /* Maps tabs — year/period timeline (radioButtons styled as a segmented button-group) */
       #mp_year.shiny-input-container, #cm_year.shiny-input-container,
       #df_period.shiny-input-container { margin-bottom: 0; }
@@ -1906,6 +2065,74 @@ ui <- page_navbar(
       #mp_year input[type='radio']:checked + span,
       #cm_year input[type='radio']:checked + span,
       #df_period input[type='radio']:checked + span { background: #2E7D32; color: white; }
+      /* map_stage_ui() — 1-2 map slots side by side, each with a Download PNG
+         button pinned to its own corner (see map_stage_ui()).
+         .map-slot (flex:1, no explicit height) just distributes width
+         between 1-2 maps; .map-frame is the actual positioning anchor for
+         the download button, and is sized differently per content type:
+          - static <img>: shrink-wraps to the image's real rendered box
+            (display:inline-block, centered in the slot via `justify-
+            content:center` on .map-slot) — this is what keeps the button
+            sitting ON the image's corner instead of floating in blank
+            letterbox space when the image's aspect ratio doesn't match the
+            slot's. An earlier version gave .map-slot a fixed, viewport-tall
+            height with object-fit:contain on the image, which centered the
+            (smaller) image inside that oversized invisible box — leaving a
+            visible gap above the image and pushing the corner-pinned button
+            below the actual image (and often below the viewport fold,
+            needing a scroll to see it at all). Don't reintroduce that.
+          - leaflet (.leaflet-container): has no intrinsic aspect ratio (it
+            just fills whatever box it's given, per leafletOutput's own
+            height=MAP_H / default width='100%'), so .map-frame is full width/block
+            here instead of shrink-wrapped — inline-block sizing doesn't
+            apply since there's no intrinsic content size to shrink to.
+         :has() distinguishes the two cases live, including content inserted
+         asynchronously by Shiny/Leaflet's own JS after initial page load. */
+      .map-stage-row { display: flex; gap: 12px; align-items: flex-start; }
+      .map-slot { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; }
+      .map-frame { position: relative; }
+      .map-frame:has(.static-map-img) { display: inline-block; max-width: 100%; }
+      .map-frame:has(.leaflet-container) { display: block; width: 100%; }
+      .static-map-img {
+        display: block; max-width: 100%; max-height: calc(100vh - 120px); height: auto;
+      }
+      .map-dl-btn {
+        position: absolute; bottom: 8px; left: 8px; z-index: 500;
+        font-size: 0.75rem; padding: 4px 10px;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+      }
+      /* ensure_maps_ready()'s withProgress (style = old) re-skinned into a
+         centered, backdrop-dimmed box — scoped under .shiny-progress-container
+         so Shiny's default notification-style progress/toasts elsewhere in
+         the app (#shiny-notification-panel) are untouched. */
+      .shiny-progress-container {
+        top: 0 !important; left: 0 !important; height: 100vh !important;
+        display: flex !important; align-items: center; justify-content: center;
+        background: rgba(0, 0, 0, 0.45);
+      }
+      .shiny-progress-container .shiny-progress.open {
+        position: relative !important; top: auto !important;
+        background: white; border-radius: 8px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        padding: 28px 32px; width: 420px; max-width: 90vw; text-align: center;
+      }
+      .shiny-progress-container .progress {
+        position: relative !important; top: auto !important; width: 100%;
+        height: 10px !important; margin: 18px 0 10px 0 !important;
+        background: #e0e0e0; border-radius: 4px; overflow: hidden;
+      }
+      .shiny-progress-container .progress-bar {
+        background: #2E7D32 !important; height: 100%;
+      }
+      .shiny-progress-container .progress-text {
+        position: static !important; width: auto !important;
+        background: none !important; opacity: 1; padding: 0 !important;
+      }
+      .shiny-progress-container .progress-message {
+        display: block; font-size: 1rem;
+      }
+      .shiny-progress-container .progress-detail {
+        display: block; color: #555; font-size: 0.85rem; margin-top: 6px;
+      }
     ")),
   ),
   theme = bs_theme(primary = "#2E7D32", version = 5),
@@ -1930,22 +2157,65 @@ ui <- page_navbar(
 
   nav_panel(HTML("&#x1F30D; Land Use Maps"),
     layout_sidebar(sidebar = sidebar(maps_sidebar_ui()),
-                   tagList(map_year_timeline_ui("mp", selected = "2020"), uiOutput("mp_ui")))),
+                   tagList(map_year_timeline_ui("mp", selected = "2020"), map_stage_ui("mp")))),
 
   nav_panel(HTML("&#x1F331; Crop Maps"),
     layout_sidebar(sidebar = sidebar(crop_maps_sidebar_ui()),
-                   tagList(map_year_timeline_ui("cm", selected = "2020"), uiOutput("cm_ui")))),
+                   tagList(map_year_timeline_ui("cm", selected = "2020"), map_stage_ui("cm")))),
 
   nav_panel(HTML("&#x1FA93; Deforestation Maps"),
     layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),
                    tagList(map_year_timeline_ui("df", field = "period",
                                                choices = names(DEFOR_PERIODS),
                                                selected = names(DEFOR_PERIODS)[1]),
-                          uiOutput("df_ui"))))
+                          map_stage_ui("df"))))
 )
+
+# ── Scenario selection shared across chart tabs ───────────────────────────────
+# Land Use / Emissions / Crops / Livestock each render their own scenario
+# switches (scenario_switches_ui), but per user request the selection should
+# carry over between them instead of being picked per tab: toggling a
+# scenario on one tab keeps the other three in sync. A single reactiveVal
+# holds the "current" selection; every tab's switches both feed it (on user
+# toggle) and get pushed back into sync with it (on any tab's toggle) — the
+# same update_switch-on-change pattern already used above for the Start-at-
+# zero/Same-scale mutual exclusion, just fanned out across 4 tabs x N
+# scenarios instead of 2 switches. `get_selected_scenarios_r()` reads
+# straight from `input`, so no change needed there — this only keeps the
+# switches themselves consistent.
+CHART_SCEN_PREFIXES <- c("lu", "em", "cr", "lv")
+
+sync_shared_scenarios <- function(input, session) {
+  shared <- reactiveVal(tab_default_selected)
+
+  lapply(CHART_SCEN_PREFIXES, function(prefix) {
+    lapply(available_scenarios, function(s) {
+      id <- paste0(prefix, "_scen_", make.names(s))
+      observeEvent(input[[id]], {
+        cur <- shared()
+        new <- if (isTRUE(input[[id]])) union(cur, s) else setdiff(cur, s)
+        new <- available_scenarios[available_scenarios %in% new]
+        if (!identical(new, cur)) shared(new)
+      }, ignoreInit = TRUE)
+    })
+  })
+
+  observeEvent(shared(), {
+    sel <- shared()
+    for (prefix in CHART_SCEN_PREFIXES) {
+      for (s in available_scenarios) {
+        id   <- paste0(prefix, "_scen_", make.names(s))
+        want <- s %in% sel
+        if (!identical(isTRUE(input[[id]]), want))
+          update_switch(id, value = want, session = session)
+      }
+    }
+  }, ignoreInit = TRUE)
+}
 
 # ── Server ────────────────────────────────────────────────────────────────────
 server <- function(input, output, session) {
+  sync_shared_scenarios(input, session)
   make_tab_server("lu", landuse_map,   input, output, session)
   make_tab_server("em", emiss_map,     input, output, session, tbl_prefix = "Emissions")
   make_crops_server(input, output, session)
