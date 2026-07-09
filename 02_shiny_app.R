@@ -1065,6 +1065,43 @@ BRAZIL_EXT    <- c(-74.5, -33.77, -34.73, 5.75)   # xmin, xmax, ymin, ymax
 LAND_BREAKS   <- c(0, 0.001, 5.92, 16.76, 37.33, 71.11, 130.38, 211.54, 260, 310)
 LAND_MAP_YEARS <- as.character(seq(1995, 2050, 5))
 
+# Horizontal "timeline" selector — a radioButtons segmented button-group with
+# prev/next arrows, styled via CSS (see #mp_year/#cm_year/#df_period rules
+# below) — placed above the map instead of a plain control in the sidebar.
+# Mirrors the Maps tab in the sister project fable-scenario-comparison-brazil,
+# per user request ("achei mais agradável mudar os anos assim, em vez de estar
+# na barra lateral"). Generalized with `field`/`choices` so it also drives
+# Deforestation Maps' "Period" (a range, not a single year) with the same look.
+map_year_timeline_ui <- function(id, field = "year", choices = LAND_MAP_YEARS,
+                                 selected = choices[1]) {
+  div(style = "display:flex; align-items:center; justify-content:center; gap:12px; padding:6px 0 10px 0;",
+      actionButton(paste0(id, "_prev_", field), HTML("&#9664;"),
+                  class = "btn btn-primary btn-sm",
+                  style = "padding:4px 10px; font-size:1rem;"),
+      radioButtons(paste0(id, "_", field), NULL,
+                  choices = choices, selected = selected, inline = TRUE),
+      actionButton(paste0(id, "_next_", field), HTML("&#9654;"),
+                  class = "btn btn-primary btn-sm",
+                  style = "padding:4px 10px; font-size:1rem;")
+  )
+}
+
+# Prev/Next arrow wiring for map_year_timeline_ui() — shared by Land Use Maps
+# ("mp"), Crop Maps ("cm") and Deforestation Maps ("df", field = "period");
+# call once inside each tab's server function.
+observe_year_timeline <- function(input, session, id, field = "year", choices = LAND_MAP_YEARS) {
+  input_id <- paste0(id, "_", field)
+  observeEvent(input[[paste0(id, "_prev_", field)]], {
+    idx <- which(choices == input[[input_id]])
+    if (idx > 1) updateRadioButtons(session, input_id, selected = choices[idx - 1])
+  })
+  observeEvent(input[[paste0(id, "_next_", field)]], {
+    idx <- which(choices == input[[input_id]])
+    if (idx < length(choices))
+      updateRadioButtons(session, input_id, selected = choices[idx + 1])
+  })
+}
+
 land_class_cfg <- list(
   "Cropland"                = list(code = "crop",       palette = "Reds"),
   "Primary Forest"          = list(code = "primforest", palette = "Greens"),
@@ -1126,7 +1163,7 @@ MAP_OVERLAY_GROUPS_DEFAULT <- c("States", "Biomes")
 # One toggle switch per overlay layer (shared by Land Use Maps / Deforestation
 # Maps / Crop Maps sidebars), instead of a single multi-select checkbox group.
 map_layer_switches_ui <- function(prefix) {
-  div(class = "layers-group",
+  div(class = paste0("layers-group layers-group-", prefix),
       tags$label("Layers", class = "control-label"),
       lapply(MAP_OVERLAY_GROUPS, function(g)
         input_switch(paste0(prefix, "_ovl_", make.names(g)), g,
@@ -1243,9 +1280,6 @@ maps_sidebar_ui <- function() {
     selectInput("mp_class", "Land Use Class",
                 choices  = names(land_class_cfg),
                 selected = "Cropland"),
-    selectInput("mp_year", "Year",
-                choices  = LAND_MAP_YEARS,
-                selected = "2020"),
     map_layer_switches_ui("mp"),
     tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
     downloadButton("dl_map1", "Scenario 1",
@@ -1265,6 +1299,7 @@ maps_sidebar_ui <- function() {
 
 # ── Maps server ───────────────────────────────────────────────────────────────
 make_maps_server <- function(input, output, session) {
+  observe_year_timeline(input, session, "mp")
   scen1_r    <- reactive(input$mp_scen1)
   scen2_r    <- reactive(input$mp_scen2)
   year_r     <- reactive(input$mp_year)
@@ -1451,9 +1486,6 @@ defor_sidebar_ui <- function() {
     selectInput("df_scen2", "Scenario 2",
                 choices  = c("None", mz_scenarios),
                 selected = map_default_scen2),
-    radioButtons("df_period", "Period",
-                 choices  = names(DEFOR_PERIODS),
-                 selected = names(DEFOR_PERIODS)[1]),
     map_layer_switches_ui("df"),
     tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
     downloadButton("dl_defor1", "Scenario 1",
@@ -1473,6 +1505,7 @@ defor_sidebar_ui <- function() {
 
 # ── Deforestation server ──────────────────────────────────────────────────────
 make_defor_server <- function(input, output, session) {
+  observe_year_timeline(input, session, "df", field = "period", choices = names(DEFOR_PERIODS))
   scen1_r    <- reactive(input$df_scen1)
   scen2_r    <- reactive(input$df_scen2)
   period_r   <- reactive(DEFOR_PERIODS[[input$df_period]])
@@ -1699,9 +1732,6 @@ crop_maps_sidebar_ui <- function() {
     selectInput("cm_crop", "Crop",
                 choices  = names(crop_map_cfg),
                 selected = "Soybean"),
-    selectInput("cm_year", "Year",
-                choices  = LAND_MAP_YEARS,
-                selected = "2020"),
     map_layer_switches_ui("cm"),
     tags$label("Download PNG", style = "font-weight:600; font-size:0.8rem;"),
     downloadButton("dl_cm1", "Scenario 1",
@@ -1721,6 +1751,7 @@ crop_maps_sidebar_ui <- function() {
 
 # ── Crop Maps server ──────────────────────────────────────────────────────────
 make_crop_maps_server <- function(input, output, session) {
+  observe_year_timeline(input, session, "cm")
   scen1_r    <- reactive(input$cm_scen1)
   scen2_r    <- reactive(input$cm_scen2)
   crop_r     <- reactive(input$cm_crop)
@@ -1833,6 +1864,48 @@ ui <- page_navbar(
       .scale-group .shiny-input-container,
       .layers-group .shiny-input-container,
       .scen-group  .shiny-input-container { margin-bottom: 2px; }
+      /* A bit more breathing room before Layers than the uniform 8px gap
+         gives every other pair of sidebar controls (Maps tabs sidebars —
+         Period now lives in the timeline above the map, not the sidebar,
+         so Layers directly follows the class/crop dropdown in all 3 tabs). */
+      .layers-group-mp, .layers-group-cm, .layers-group-df { margin-top: 8px; }
+      /* Maps tabs — year/period timeline (radioButtons styled as a segmented button-group) */
+      #mp_year.shiny-input-container, #cm_year.shiny-input-container,
+      #df_period.shiny-input-container { margin-bottom: 0; }
+      #mp_prev_year, #mp_next_year, #cm_prev_year, #cm_next_year,
+      #df_prev_period, #df_next_period {
+        font-size: 0.9rem !important; line-height: 1.4; padding: 5px 10px;
+      }
+      #mp_year .shiny-options-group, #cm_year .shiny-options-group,
+      #df_period .shiny-options-group {
+        display: inline-flex !important; border: 1.5px solid #2E7D32;
+        border-radius: 4px; overflow: hidden;
+      }
+      #mp_year .radio, #mp_year .radio-inline, #mp_year .form-check,
+      #cm_year .radio, #cm_year .radio-inline, #cm_year .form-check,
+      #df_period .radio, #df_period .radio-inline, #df_period .form-check {
+        margin: 0 !important; padding: 0 !important;
+      }
+      #mp_year input[type='radio'], #cm_year input[type='radio'],
+      #df_period input[type='radio'] {
+        position: absolute !important; opacity: 0 !important;
+        width: 0 !important; height: 0 !important; margin: 0 !important; padding: 0 !important;
+      }
+      #mp_year label, #mp_year .form-check-label,
+      #cm_year label, #cm_year .form-check-label,
+      #df_period label, #df_period .form-check-label {
+        margin: 0 !important; padding: 0 !important; display: block;
+      }
+      #mp_year label span, #cm_year label span, #df_period label span {
+        display: block; padding: 5px 14px; cursor: pointer;
+        background: white; color: #2E7D32; font-weight: 500;
+        font-size: 0.9rem; white-space: nowrap; line-height: 1.4;
+      }
+      #mp_year label:hover span, #cm_year label:hover span,
+      #df_period label:hover span { background: #e8f5e9; }
+      #mp_year input[type='radio']:checked + span,
+      #cm_year input[type='radio']:checked + span,
+      #df_period input[type='radio']:checked + span { background: #2E7D32; color: white; }
     ")),
   ),
   theme = bs_theme(primary = "#2E7D32", version = 5),
@@ -1857,15 +1930,18 @@ ui <- page_navbar(
 
   nav_panel(HTML("&#x1F30D; Land Use Maps"),
     layout_sidebar(sidebar = sidebar(maps_sidebar_ui()),
-                   uiOutput("mp_ui"))),
-
-  nav_panel(HTML("&#x1FA93; Deforestation Maps"),
-    layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),
-                   uiOutput("df_ui"))),
+                   tagList(map_year_timeline_ui("mp", selected = "2020"), uiOutput("mp_ui")))),
 
   nav_panel(HTML("&#x1F331; Crop Maps"),
     layout_sidebar(sidebar = sidebar(crop_maps_sidebar_ui()),
-                   uiOutput("cm_ui")))
+                   tagList(map_year_timeline_ui("cm", selected = "2020"), uiOutput("cm_ui")))),
+
+  nav_panel(HTML("&#x1FA93; Deforestation Maps"),
+    layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),
+                   tagList(map_year_timeline_ui("df", field = "period",
+                                               choices = names(DEFOR_PERIODS),
+                                               selected = names(DEFOR_PERIODS)[1]),
+                          uiOutput("df_ui"))))
 )
 
 # ── Server ────────────────────────────────────────────────────────────────────
@@ -1875,8 +1951,8 @@ server <- function(input, output, session) {
   make_crops_server(input, output, session)
   make_tab_server("lv", livestock_map, input, output, session)
   make_maps_server(input, output, session)
-  make_defor_server(input, output, session)
   make_crop_maps_server(input, output, session)
+  make_defor_server(input, output, session)
 }
 
 shinyApp(ui, server)

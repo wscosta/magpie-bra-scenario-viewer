@@ -13,8 +13,8 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production over time |
 | 🌍 **Land Use Maps** | Side-by-side maps comparing two scenarios at 0.5° cell resolution across Brazil |
-| 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 | 🌱 **Crop Maps** | Soybean, Maize and Sugarcane harvested area maps (rainfed + irrigated) derived from crop share × cropland area |
+| 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 
 ### 📈 Chart type
 Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Bar chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap.
@@ -32,6 +32,7 @@ Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome min
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - Compare two scenarios visually on interactive maps
+- Pick the year (or, on **Deforestation Maps**, the period) from a timeline above the map — ◀ ▶ arrows + a row of buttons — instead of a sidebar dropdown
 - Toggle map **Layers** on/off with sliding switches: Country border, States, Biomes, Matopiba region, Legal Amazon
 - Download a publication-ready PNG image for each map
 - With only one scenario selected (Scenario 2 set to "None"), use **Download All** to export every class/year (or crop/year, or period) combination for that scenario as PNGs in one click, saved into `maps/{scenario}/`
