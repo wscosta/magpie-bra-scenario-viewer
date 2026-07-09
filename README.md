@@ -24,7 +24,7 @@ Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome min
 - **Country** is the usual national time series; **Biomes** splits the selected class into 6 side-by-side mini-charts (Amazon, Atlantic Forest, Caatinga, Cerrado, Pampa, Pantanal), one line/bar per scenario in each
 - The table below switches too: rows are grouped by biome (all selected scenarios together), with a **Total** row per scenario at the end — always equal to the national value shown on the Country view
 - Biome data comes from the `cell.land_0.5.mz` cell grid, not the national report — so mini-chart y-axes auto-scale independently by default (a small biome like Pantanal isn't squashed by Amazon's scale)
-- Check **"Same scale (0-MAX)"** (appears next to "Start y-axis at zero" in Biomes mode) to instead force all 6 charts onto one shared 0-to-max range, for directly comparing magnitudes across biomes. The two checkboxes are mutually exclusive — checking one unchecks the other, though both can be off
+- Check **"Same scale (0-MAX)"** (appears next to "Start y-axis at zero" in Biomes mode) to instead force all 6 charts onto one shared 0-to-max range, for directly comparing magnitudes across biomes. The two switches are mutually exclusive — turning one on turns the other off, though both can be off
 
 ### 🌾 Crops — Region breakdown
 - Same **Region** control as Land Use, but only available for the **Area** indicator (Production and Yield have no cell-level data to break down by biome)
