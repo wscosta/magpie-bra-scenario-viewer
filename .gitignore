@@ -10,4 +10,8 @@ logs/
 .Rproj.user/
 .claude/
 CLAUDE.md
+build_state_mapping.R
+build_state_map_png.R
+build_biome_mapping.R
+build_biome_map_png.R
 *.tmp.*
