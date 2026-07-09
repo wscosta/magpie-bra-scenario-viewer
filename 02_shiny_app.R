@@ -46,20 +46,74 @@ tab_default_selected <- {
 }
 
 # One toggle switch per scenario (Land Use / Emissions / Crops / Livestock
-# sidebars), instead of a checkboxGroupInput multi-select — same pattern as
-# map_layer_switches_ui() below for the map Layers toggles.
-scenario_switches_ui <- function(prefix) {
+# sidebars, and — since scenario counts became unbounded there too — the 3
+# map tabs), instead of a checkboxGroupInput multi-select — same pattern as
+# map_layer_switches_ui() below for the map Layers toggles. `scenarios`
+# defaults to `available_scenarios` (the chart tabs' full report.rds set);
+# map tabs pass `mz_scenarios`/`mz_crop_scenarios` instead, since a map can
+# only ever show scenarios that also have the required .mz raster file(s).
+scenario_switches_ui <- function(prefix, scenarios = available_scenarios) {
   div(class = "scen-group",
       tags$label("Scenarios", class = "control-label"),
-      lapply(available_scenarios, function(s)
+      lapply(scenarios, function(s)
         input_switch(paste0(prefix, "_scen_", make.names(s)), s,
                      value = s %in% tab_default_selected))
   )
 }
 
-get_selected_scenarios_r <- function(input, prefix) {
-  available_scenarios[sapply(available_scenarios, function(s)
+get_selected_scenarios_r <- function(input, prefix, scenarios = available_scenarios) {
+  scenarios[sapply(scenarios, function(s)
     isTRUE(input[[paste0(prefix, "_scen_", make.names(s))]]))]
+}
+
+# Icon-only "Chart type" picker (mirrors MapBiomas' UI, per user request) —
+# a single button showing the currently-selected chart type's icon; clicking
+# it opens a small dropdown menu (Line/Column/Area, each icon + label) and
+# picking one collapses back to just that icon. Everywhere downstream
+# (add_scenario_trace, add_hist_trace, make_plot, etc.) reads
+# input[["{id}_chart"]] and compares it against the literal strings "Line
+# chart"/"Bar chart"/"Area chart" — this keeps those exact internal *values*
+# and that exact input id by using a REAL (but visually hidden)
+# radioButtons() under the hood; the dropdown is a pure-CSS/JS skin driven by
+# initChartTypeDropdowns() in tags$head(), clicking a dropdown item just
+# checks the matching hidden native radio and fires its `change` event, so
+# nothing downstream needed to change.
+#
+# CHART_TYPE_LABELS is the *display text only* — "Bar chart"'s value is
+# unchanged (still what every comparison site checks), but the user felt the
+# vertical-bar icon (fa-chart-column) reads as a column chart, not a bar
+# chart, and asked for the visible label to say "Column chart" instead. Only
+# the dropdown item text uses this map; the underlying radioButtons' own
+# label uses it too (for screen readers, since it's hidden from sighted
+# users) but its `choices` values are still the plain CHART_TYPE_CHOICES.
+CHART_TYPE_CHOICES <- c("Line chart", "Bar chart", "Area chart")
+CHART_TYPE_ICONS   <- c("Line chart" = "chart-line", "Bar chart" = "chart-column", "Area chart" = "chart-area")
+CHART_TYPE_LABELS  <- c("Line chart" = "Line chart", "Bar chart" = "Column chart", "Area chart" = "Area chart")
+
+chart_type_ui <- function(id) {
+  full_id <- paste0(id, "_chart")
+  div(class = "chart-type-dropdown dropdown", `data-chart-id` = full_id,
+      tags$button(
+        class = "btn btn-outline-secondary btn-sm dropdown-toggle chart-type-toggle",
+        type = "button", `data-bs-toggle` = "dropdown", `aria-expanded` = "false",
+        title = "Chart type",
+        tags$i(class = paste0("fas fa-", CHART_TYPE_ICONS[["Line chart"]]))
+      ),
+      tags$ul(class = "dropdown-menu",
+        lapply(CHART_TYPE_CHOICES, function(choice) {
+          tags$li(tags$a(
+            href = "#",
+            class = paste("dropdown-item chart-type-item", if (choice == "Line chart") "active"),
+            `data-value` = choice, `data-icon` = CHART_TYPE_ICONS[[choice]],
+            tags$i(class = paste0("fas fa-", CHART_TYPE_ICONS[[choice]])), " ", CHART_TYPE_LABELS[[choice]]
+          ))
+        })
+      ),
+      div(class = "chart-type-hidden-radio",
+          radioButtons(full_id, "Chart type",
+                       choices = setNames(CHART_TYPE_CHOICES, CHART_TYPE_LABELS[CHART_TYPE_CHOICES]),
+                       selected = "Line chart"))
+  )
 }
 
 # ── Config maps ───────────────────────────────────────────────────────────────
@@ -761,8 +815,7 @@ tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(t
             input_switch(paste0(id, "_samescale"), "Same scale (0-MAX)", value = FALSE)
           )
     ),
-    radioButtons(paste0(id, "_chart"), "Chart type",
-                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart")
+    chart_type_ui(id)
   )
 }
 
@@ -932,8 +985,7 @@ crops_sidebar_ui <- function() {
           input_switch("cr_samescale", "Same scale (0-MAX)", value = FALSE)
         )
     ),
-    radioButtons("cr_chart", "Chart type",
-                 choices = c("Line chart", "Bar chart", "Area chart"), selected = "Line chart")
+    chart_type_ui("cr")
   )
 }
 
@@ -1116,10 +1168,6 @@ land_class_cfg <- list(
 mz_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
   file.exists(file.path("output", s, "cell.land_0.5.mz")))]
 
-map_default_scen1 <- if ("BRA_capEmissions" %in% mz_scenarios) "BRA_capEmissions" else mz_scenarios[1]
-map_default_scen2 <- if ("BRA_newMap" %in% mz_scenarios) "BRA_newMap" else
-                     if (length(mz_scenarios) >= 2) mz_scenarios[2] else "None"
-
 shp_country  <- tryCatch(sf::st_set_crs(sf::st_read("data/shapefiles/brasil_wgs84.shp", quiet = TRUE), 4326),
                           error = function(e) NULL)
 shp_states   <- tryCatch(sf::st_set_crs(sf::st_read("data/shapefiles/br_states.shp",  quiet = TRUE), 4326),
@@ -1173,40 +1221,59 @@ map_layer_switches_ui <- function(prefix) {
   )
 }
 
-# Shared by all 3 map tabs — a flex row of 1-2 "slots" (Scenario 1 / Scenario
-# 2), each holding a "frame" (.map-frame) that pairs the map/image (dynamic,
-# via uiOutput("{id}_img1"/"_img2")) with a Download PNG button pinned to one
-# of its corners. Replaces the old sidebar "Download PNG" section and the
-# "Download All" button (removed per user request in favour of
-# one-click-per-image downloads pinned directly to each map).
+# Placeholder teaser, last item in all 3 map sidebars — no functionality yet.
+# User's next-session plan: bring historical-data CSVs and add them as
+# additional switchable "maps" alongside the scenario ones (same
+# scenario_switches_ui / N-scenario grid pattern the Scenarios switches
+# already use — see map_stage_ui()). For today, just a visible sign the
+# feature is coming: an "under construction" icon + "Coming soon", styled to
+# read as clearly inactive/disabled rather than a real control.
+aux_maps_teaser_ui <- function() {
+  div(class = "aux-maps-group",
+      tags$label("Auxiliary maps", class = "control-label"),
+      div(class = "aux-maps-soon",
+          tags$i(class = "fas fa-person-digging"),
+          tags$span("Coming soon"))
+  )
+}
+
+# Shared by all 3 map tabs — one "slot" per scenario that HAS a Scenarios
+# switch in that tab (`scenarios`, e.g. `mz_scenarios`/`mz_crop_scenarios`),
+# not just the currently-selected ones. Each slot holds a "frame"
+# (.map-frame) that pairs the map/image (dynamic, via
+# uiOutput("{id}_img_{make.names(s)}")) with a Download PNG button pinned to
+# one of its corners. Replaces the old fixed Scenario-1/Scenario-2
+# selectInputs (and the sidebar "Download PNG" section / "Download All"
+# button, both removed earlier) — per user request, any number of scenarios
+# can now be displayed at once, toggled the same way as the chart tabs'
+# Scenarios switches.
 #
 # The download buttons are declared here, in the STATIC UI, not inside the
-# renderUI blocks that build "{id}_img1"/"_img2" — a downloadButton created
+# renderUI blocks that build "{id}_img_{sid}" — a downloadButton created
 # inside renderUI was found (see generate_land_png section) to not reliably
-# register its downloadHandler. conditionalPanel only hides slot 2 via CSS;
-# it doesn't remove it from the DOM, so dl2's handler stays registered too.
+# register its downloadHandler. Every scenario gets a slot unconditionally
+# (not just selected ones) for exactly this reason — the alternative
+# (conditionalPanel per slot) only hides content via CSS, it doesn't actually
+# skip creating it, so pre-rendering all of them up front costs nothing extra
+# and keeps every download handler registered from session start.
 #
-# Using CSS flexbox (not a Bootstrap fluidRow) for .map-stage-row means slot
-# 1 automatically expands to fill the full width when slot 2 is hidden —
-# no reactive/JS coupling needed to keep the single-scenario and
-# two-scenario layouts visually consistent. .map-frame (not .map-slot) is
-# where the button is actually anchored, and is sized to hug the real
-# content (see the CSS comment near .map-stage-row) so the button lands on
-# the map/image itself rather than in blank space around it — see that CSS
-# comment before changing anything here.
-map_stage_ui <- function(id) {
+# Slot visibility + the grid layout itself (how many rows/columns, and how
+# tall each cell can be so the whole row still fits the viewport with no
+# scrollbar) are both handled by resizeMapFrames() in tags$head() — see the
+# comment there. `data-scen-input` tells that JS which switch's checkbox
+# state controls this slot, without needing conditionalPanel (whose wrapper
+# markup would sit between .map-stage-row and .map-slot, breaking the CSS
+# Grid parent/child relationship the JS layout relies on — .map-slot has to
+# stay a *direct* child of .map-stage-row).
+map_stage_ui <- function(id, scenarios) {
   div(class = "map-stage-row",
-      div(class = "map-slot",
-          div(class = "map-frame",
-              uiOutput(paste0(id, "_img1")),
-              downloadButton(paste0(id, "_dl1"), "PNG", class = "btn-sm map-dl-btn"))),
-      conditionalPanel(
-        condition = sprintf("input['%s_scen2'] !== 'None'", id),
-        div(class = "map-slot",
+      lapply(scenarios, function(s) {
+        sid <- make.names(s)
+        div(class = "map-slot", `data-scen-input` = paste0(id, "_scen_", sid),
             div(class = "map-frame",
-                uiOutput(paste0(id, "_img2")),
-                downloadButton(paste0(id, "_dl2"), "PNG", class = "btn-sm map-dl-btn")))
-      )
+                uiOutput(paste0(id, "_img_", sid)),
+                downloadButton(paste0(id, "_dl_", sid), "PNG", class = "btn-sm map-dl-btn")))
+      })
   )
 }
 
@@ -1384,95 +1451,98 @@ make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_
 maps_sidebar_ui <- function() {
   tagList(
     input_switch("mp_interactive", "Interactive", value = FALSE),
-    selectInput("mp_scen1", "Scenario 1",
-                choices  = mz_scenarios,
-                selected = map_default_scen1),
-    selectInput("mp_scen2", "Scenario 2",
-                choices  = c("None", mz_scenarios),
-                selected = map_default_scen2),
+    scenario_switches_ui("mp", mz_scenarios),
     selectInput("mp_class", "Land Use Class",
                 choices  = names(land_class_cfg),
                 selected = "Cropland"),
-    conditionalPanel(condition = "input.mp_interactive", map_layer_switches_ui("mp"))
+    conditionalPanel(condition = "input.mp_interactive", map_layer_switches_ui("mp")),
+    aux_maps_teaser_ui()
   )
 }
 
 # ── Maps server ───────────────────────────────────────────────────────────────
+# Any subset of mz_scenarios can be shown at once (no more fixed Scenario
+# 1/2) — every output/downloadHandler below is generated once per scenario
+# in mz_scenarios via lapply (standard R closure-per-iteration pattern, safe
+# unlike capturing a loop variable from a plain `for`), gated by that
+# scenario's own Scenarios switch via req(). See map_stage_ui() for the
+# matching UI side (one pre-rendered slot per scenario; which ones are
+# visible, and the grid they're laid out into, is handled entirely by
+# resizeMapFrames()/layoutMapGrid() in tags$head(), not here).
 make_maps_server <- function(input, output, session) {
   observe_year_timeline(input, session, "mp")
-  scen1_r    <- reactive(input$mp_scen1)
-  scen2_r    <- reactive(input$mp_scen2)
   year_r     <- reactive(input$mp_year)
   cfg_r      <- reactive(land_class_cfg[[input$mp_class]])
   overlays_r <- reactive(get_map_layers_r(input, "mp"))
+  # Required alongside suspendWhenHidden = FALSE below — see that comment.
+  active_r   <- reactive(identical(input$main_nav, "mp"))
 
   # Just the *initial* height, painted before the page has laid out — the
-  # resizeLeafletMaps() JS in tags$head() immediately measures the real
+  # resizeMapFrames() JS in tags$head() immediately measures the real
   # available space and corrects it exactly (see the comment there for why a
   # guessed px offset alone isn't reliable enough here).
   MAP_H <- "calc(100vh - 150px)"
 
-  output$mp_img1 <- renderUI({
-    req(scen1_r())
-    if (isTRUE(input$mp_interactive)) {
-      leafletOutput("mp_map1", height = MAP_H)
-    } else {
-      ensure_land_maps_ready(scen1_r())
-      static_land_img(scen1_r(), input$mp_class, year_r())
-    }
-  })
+  lapply(mz_scenarios, function(s) {
+    sid  <- make.names(s)
+    on_r <- reactive(isTRUE(input[[paste0("mp_scen_", sid)]]))
 
-  output$mp_img2 <- renderUI({
-    scen2 <- scen2_r()
-    req(scen2, scen2 != "None")
-    if (isTRUE(input$mp_interactive)) {
-      leafletOutput("mp_map2", height = MAP_H)
-    } else {
-      ensure_land_maps_ready(scen2)
-      static_land_img(scen2, input$mp_class, year_r())
-    }
-  })
-
-  output$mp_map1 <- renderLeaflet({
-    req(scen1_r())
-    cfg <- cfg_r()
-    make_land_leaflet_map(scen1_r(), input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
-  })
-
-  output$mp_map2 <- renderLeaflet({
-    req(scen2_r(), scen2_r() != "None")
-    cfg <- cfg_r()
-    make_land_leaflet_map(scen2_r(), input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
-  })
-
-  output$mp_dl1 <- downloadHandler(
-    filename = function() paste0(scen1_r(), "_", gsub(" ", "_", input$mp_class), "_", year_r(), ".png"),
-    content  = function(file) tryCatch(
-      generate_land_png(file, scen1_r(), input$mp_class, year_r(), cfg_r(), overlays_r()),
-      error = function(e) message("mp_dl1 error: ", e$message)
-    )
-  )
-
-  output$mp_dl2 <- downloadHandler(
-    filename = function() paste0(scen2_r(), "_", gsub(" ", "_", input$mp_class), "_", year_r(), ".png"),
-    content  = function(file) tryCatch(
-      generate_land_png(file, scen2_r(), input$mp_class, year_r(), cfg_r(), overlays_r()),
-      error = function(e) message("mp_dl2 error: ", e$message)
-    )
-  )
-
-  # Toggle overlays via proxy (no map re-render needed)
-  observeEvent(input$mp_overlays, {
-    sel <- input$mp_overlays
-    for (map_id in c("mp_map1", "mp_map2")) {
-      p <- leafletProxy(map_id, session)
-      for (grp in MAP_OVERLAY_GROUPS) {
-        if (grp %in% sel) p <- p %>% showGroup(grp)
-        else               p <- p %>% hideGroup(grp)
+    output[[paste0("mp_img_", sid)]] <- renderUI({
+      req(on_r(), active_r())
+      if (isTRUE(input$mp_interactive)) {
+        leafletOutput(paste0("mp_map_", sid), height = MAP_H)
+      } else {
+        ensure_land_maps_ready(s)
+        static_land_img(s, input$mp_class, year_r())
       }
-    }
-  }, ignoreNULL = FALSE, ignoreInit = TRUE)
+    })
 
+    output[[paste0("mp_map_", sid)]] <- renderLeaflet({
+      # req(mp_interactive) matters here specifically because of
+      # suspendWhenHidden = FALSE below: without it, this expensive raster
+      # read + leaflet widget build ran on every year/class/scenario change
+      # even in static mode, where leafletOutput("mp_map_{sid}") is never
+      # actually in the DOM (mp_img_{sid} renders an <img> instead) — the
+      # whole point of static mode was to avoid this exact cost, but nothing
+      # was stopping it from happening anyway, invisibly, in the background.
+      req(on_r(), active_r(), isTRUE(input$mp_interactive))
+      cfg <- cfg_r()
+      make_land_leaflet_map(s, input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
+    })
+
+    # Shiny suspends (stops computing) an output whose bound element is
+    # display:none by default, to save server resources — but that
+    # visibility check is tied to Shiny's OWN show/hide mechanisms
+    # (conditionalPanel, tab switches, etc.), not to layoutMapGrid()'s raw
+    # `el.style.display` toggling in tags$head(). Without disabling it here,
+    # a scenario slot that started hidden (i.e. every scenario not in
+    # tab_default_selected) could stay permanently suspended even after the
+    # user switches it on and req(on_r()) would otherwise pass — this was
+    # the actual cause of "scenario 3+ never displays" (only the 1-2
+    # slots visible at initial page load happened to dodge it).
+    #
+    # IMPORTANT: disabling suspension this way also removes the *tab-level*
+    # visibility check Shiny used to give us for free — without req(active_r())
+    # above, every default-selected scenario on ALL 3 map tabs (mp/df/cm)
+    # started generating PNGs at session start regardless of which tab the
+    # user was actually looking at (caught immediately after shipping: maps
+    # were downloading before the user had even opened a map tab). `active_r()`
+    # (== `identical(input$main_nav, "mp")`, using page_navbar(id = "main_nav")
+    # + nav_panel(..., value = "mp"/"df"/"cm")) restores that gate explicitly,
+    # server-side, instead of relying on implicit CSS-visibility inference —
+    # matching the rest of this app's "measure/gate explicitly, don't guess
+    # from browser timing" theme.
+    outputOptions(output, paste0("mp_img_", sid), suspendWhenHidden = FALSE)
+    outputOptions(output, paste0("mp_map_", sid), suspendWhenHidden = FALSE)
+
+    output[[paste0("mp_dl_", sid)]] <- downloadHandler(
+      filename = function() paste0(s, "_", gsub(" ", "_", input$mp_class), "_", year_r(), ".png"),
+      content  = function(file) tryCatch(
+        generate_land_png(file, s, input$mp_class, year_r(), cfg_r(), overlays_r()),
+        error = function(e) message("mp_dl_", sid, " error: ", e$message)
+      )
+    )
+  })
 }
 
 # ── Deforestation infrastructure ──────────────────────────────────────────────
@@ -1596,95 +1666,68 @@ make_defor_leaflet_map <- function(folder, year_start, year_end,
 defor_sidebar_ui <- function() {
   tagList(
     input_switch("df_interactive", "Interactive", value = FALSE),
-    selectInput("df_scen1", "Scenario 1",
-                choices  = mz_scenarios,
-                selected = map_default_scen1),
-    selectInput("df_scen2", "Scenario 2",
-                choices  = c("None", mz_scenarios),
-                selected = map_default_scen2),
-    conditionalPanel(condition = "input.df_interactive", map_layer_switches_ui("df"))
+    scenario_switches_ui("df", mz_scenarios),
+    conditionalPanel(condition = "input.df_interactive", map_layer_switches_ui("df")),
+    aux_maps_teaser_ui()
   )
 }
 
 # ── Deforestation server ──────────────────────────────────────────────────────
+# See the matching comment in make_maps_server — any subset of mz_scenarios
+# can be shown at once, so every output/downloadHandler is generated once
+# per scenario via lapply, gated by that scenario's own Scenarios switch.
 make_defor_server <- function(input, output, session) {
   observe_year_timeline(input, session, "df", field = "period", choices = names(DEFOR_PERIODS))
-  scen1_r    <- reactive(input$df_scen1)
-  scen2_r    <- reactive(input$df_scen2)
   period_r   <- reactive(DEFOR_PERIODS[[input$df_period]])
   overlays_r <- reactive(get_map_layers_r(input, "df"))
+  # Required alongside suspendWhenHidden = FALSE below — see that comment.
+  active_r   <- reactive(identical(input$main_nav, "df"))
 
   # Just the *initial* height, painted before the page has laid out — the
-  # resizeLeafletMaps() JS in tags$head() immediately measures the real
+  # resizeMapFrames() JS in tags$head() immediately measures the real
   # available space and corrects it exactly (see the comment there for why a
   # guessed px offset alone isn't reliable enough here).
   MAP_H <- "calc(100vh - 150px)"
 
-  output$df_img1 <- renderUI({
-    req(scen1_r())
-    if (isTRUE(input$df_interactive)) {
-      leafletOutput("df_map1", height = MAP_H)
-    } else {
-      ensure_defor_maps_ready(scen1_r())
-      static_defor_img(scen1_r(), input$df_period)
-    }
-  })
+  lapply(mz_scenarios, function(s) {
+    sid  <- make.names(s)
+    on_r <- reactive(isTRUE(input[[paste0("df_scen_", sid)]]))
 
-  output$df_img2 <- renderUI({
-    scen2 <- scen2_r()
-    req(scen2, scen2 != "None")
-    if (isTRUE(input$df_interactive)) {
-      leafletOutput("df_map2", height = MAP_H)
-    } else {
-      ensure_defor_maps_ready(scen2)
-      static_defor_img(scen2, input$df_period)
-    }
-  })
-
-  output$df_map1 <- renderLeaflet({
-    req(scen1_r())
-    p <- period_r()
-    make_defor_leaflet_map(scen1_r(), p["start"], p["end"], overlays_r())
-  })
-
-  output$df_map2 <- renderLeaflet({
-    req(scen2_r(), scen2_r() != "None")
-    p <- period_r()
-    make_defor_leaflet_map(scen2_r(), p["start"], p["end"], overlays_r())
-  })
-
-  output$df_dl1 <- downloadHandler(
-    filename = function() {
-      p <- period_r()
-      paste0(scen1_r(), "_Deforestation_", p["start"], "-", p["end"], ".png")
-    },
-    content = function(file) tryCatch(
-      generate_defor_png(file, scen1_r(), period_r(), overlays_r()),
-      error = function(e) message("df_dl1 error: ", e$message)
-    )
-  )
-
-  output$df_dl2 <- downloadHandler(
-    filename = function() {
-      p <- period_r()
-      paste0(scen2_r(), "_Deforestation_", p["start"], "-", p["end"], ".png")
-    },
-    content = function(file) tryCatch(
-      generate_defor_png(file, scen2_r(), period_r(), overlays_r()),
-      error = function(e) message("df_dl2 error: ", e$message)
-    )
-  )
-
-  observeEvent(input$df_overlays, {
-    sel <- input$df_overlays
-    for (map_id in c("df_map1", "df_map2")) {
-      p <- leafletProxy(map_id, session)
-      for (grp in MAP_OVERLAY_GROUPS) {
-        if (grp %in% sel) p <- p %>% showGroup(grp)
-        else               p <- p %>% hideGroup(grp)
+    output[[paste0("df_img_", sid)]] <- renderUI({
+      req(on_r(), active_r())
+      if (isTRUE(input$df_interactive)) {
+        leafletOutput(paste0("df_map_", sid), height = MAP_H)
+      } else {
+        ensure_defor_maps_ready(s)
+        static_defor_img(s, input$df_period)
       }
-    }
-  }, ignoreNULL = FALSE, ignoreInit = TRUE)
+    })
+
+    output[[paste0("df_map_", sid)]] <- renderLeaflet({
+      # See the matching comment in make_maps_server — without this,
+      # suspendWhenHidden = FALSE lets this run even in static mode, where
+      # it's never actually displayed.
+      req(on_r(), active_r(), isTRUE(input$df_interactive))
+      p <- period_r()
+      make_defor_leaflet_map(s, p["start"], p["end"], overlays_r())
+    })
+
+    # See the matching comment in make_maps_server (both for
+    # suspendWhenHidden and why req(active_r()) is required alongside it).
+    outputOptions(output, paste0("df_img_", sid), suspendWhenHidden = FALSE)
+    outputOptions(output, paste0("df_map_", sid), suspendWhenHidden = FALSE)
+
+    output[[paste0("df_dl_", sid)]] <- downloadHandler(
+      filename = function() {
+        p <- period_r()
+        paste0(s, "_Deforestation_", p["start"], "-", p["end"], ".png")
+      },
+      content = function(file) tryCatch(
+        generate_defor_png(file, s, period_r(), overlays_r()),
+        error = function(e) message("df_dl_", sid, " error: ", e$message)
+      )
+    )
+  })
 }
 
 # ── Crop Maps infrastructure ──────────────────────────────────────────────────
@@ -1695,10 +1738,6 @@ crop_map_cfg <- lapply(crops_cfg, function(cfg)
 mz_crop_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
   file.exists(file.path("output", s, "cell.land_0.5.mz")) &&
   file.exists(file.path("output", s, "cell.croparea_0.5_share.mz")))]
-
-crop_map_default_scen1 <- if ("BRA_capEmissions" %in% mz_crop_scenarios) "BRA_capEmissions" else mz_crop_scenarios[1]
-crop_map_default_scen2 <- if ("BRA_newMap"  %in% mz_crop_scenarios) "BRA_newMap" else
-                          if (length(mz_crop_scenarios) >= 2) mz_crop_scenarios[2] else "None"
 
 .crop_share_cache <- new.env(parent = emptyenv())
 
@@ -1840,91 +1879,69 @@ make_crop_leaflet_map <- function(folder, crop_name, year,
 crop_maps_sidebar_ui <- function() {
   tagList(
     input_switch("cm_interactive", "Interactive", value = FALSE),
-    selectInput("cm_scen1", "Scenario 1",
-                choices  = mz_crop_scenarios,
-                selected = crop_map_default_scen1),
-    selectInput("cm_scen2", "Scenario 2",
-                choices  = c("None", mz_crop_scenarios),
-                selected = crop_map_default_scen2),
+    scenario_switches_ui("cm", mz_crop_scenarios),
     selectInput("cm_crop", "Crop",
                 choices  = names(crop_map_cfg),
                 selected = "Soybean"),
-    conditionalPanel(condition = "input.cm_interactive", map_layer_switches_ui("cm"))
+    conditionalPanel(condition = "input.cm_interactive", map_layer_switches_ui("cm")),
+    aux_maps_teaser_ui()
   )
 }
 
 # ── Crop Maps server ──────────────────────────────────────────────────────────
+# See the matching comment in make_maps_server — any subset of
+# mz_crop_scenarios can be shown at once, so every output/downloadHandler is
+# generated once per scenario via lapply, gated by that scenario's own
+# Scenarios switch.
 make_crop_maps_server <- function(input, output, session) {
   observe_year_timeline(input, session, "cm")
-  scen1_r    <- reactive(input$cm_scen1)
-  scen2_r    <- reactive(input$cm_scen2)
   crop_r     <- reactive(input$cm_crop)
   year_r     <- reactive(input$cm_year)
   overlays_r <- reactive(get_map_layers_r(input, "cm"))
+  # Required alongside suspendWhenHidden = FALSE below — see that comment.
+  active_r   <- reactive(identical(input$main_nav, "cm"))
 
   # Just the *initial* height, painted before the page has laid out — the
-  # resizeLeafletMaps() JS in tags$head() immediately measures the real
+  # resizeMapFrames() JS in tags$head() immediately measures the real
   # available space and corrects it exactly (see the comment there for why a
   # guessed px offset alone isn't reliable enough here).
   MAP_H <- "calc(100vh - 150px)"
 
-  output$cm_img1 <- renderUI({
-    req(scen1_r())
-    if (isTRUE(input$cm_interactive)) {
-      leafletOutput("cm_map1", height = MAP_H)
-    } else {
-      ensure_crop_maps_ready(scen1_r())
-      static_crop_img(scen1_r(), crop_r(), year_r())
-    }
-  })
+  lapply(mz_crop_scenarios, function(s) {
+    sid  <- make.names(s)
+    on_r <- reactive(isTRUE(input[[paste0("cm_scen_", sid)]]))
 
-  output$cm_img2 <- renderUI({
-    scen2 <- scen2_r()
-    req(scen2, scen2 != "None")
-    if (isTRUE(input$cm_interactive)) {
-      leafletOutput("cm_map2", height = MAP_H)
-    } else {
-      ensure_crop_maps_ready(scen2)
-      static_crop_img(scen2, crop_r(), year_r())
-    }
-  })
-
-  output$cm_map1 <- renderLeaflet({
-    req(scen1_r())
-    make_crop_leaflet_map(scen1_r(), crop_r(), year_r(), overlays_r())
-  })
-
-  output$cm_map2 <- renderLeaflet({
-    req(scen2_r(), scen2_r() != "None")
-    make_crop_leaflet_map(scen2_r(), crop_r(), year_r(), overlays_r())
-  })
-
-  output$cm_dl1 <- downloadHandler(
-    filename = function() paste0(scen1_r(), "_", crop_r(), "_Area_", year_r(), ".png"),
-    content  = function(file) tryCatch(
-      generate_crop_png(file, scen1_r(), crop_r(), year_r(), overlays_r()),
-      error = function(e) message("cm_dl1 error: ", e$message)
-    )
-  )
-
-  output$cm_dl2 <- downloadHandler(
-    filename = function() paste0(scen2_r(), "_", crop_r(), "_Area_", year_r(), ".png"),
-    content  = function(file) tryCatch(
-      generate_crop_png(file, scen2_r(), crop_r(), year_r(), overlays_r()),
-      error = function(e) message("cm_dl2 error: ", e$message)
-    )
-  )
-
-  observeEvent(input$cm_overlays, {
-    sel <- input$cm_overlays
-    for (map_id in c("cm_map1", "cm_map2")) {
-      p <- leafletProxy(map_id, session)
-      for (grp in MAP_OVERLAY_GROUPS) {
-        if (grp %in% sel) p <- p %>% showGroup(grp)
-        else               p <- p %>% hideGroup(grp)
+    output[[paste0("cm_img_", sid)]] <- renderUI({
+      req(on_r(), active_r())
+      if (isTRUE(input$cm_interactive)) {
+        leafletOutput(paste0("cm_map_", sid), height = MAP_H)
+      } else {
+        ensure_crop_maps_ready(s)
+        static_crop_img(s, crop_r(), year_r())
       }
-    }
-  }, ignoreNULL = FALSE, ignoreInit = TRUE)
+    })
+
+    output[[paste0("cm_map_", sid)]] <- renderLeaflet({
+      # See the matching comment in make_maps_server — without this,
+      # suspendWhenHidden = FALSE lets this run even in static mode, where
+      # it's never actually displayed.
+      req(on_r(), active_r(), isTRUE(input$cm_interactive))
+      make_crop_leaflet_map(s, crop_r(), year_r(), overlays_r())
+    })
+
+    # See the matching comment in make_maps_server (both for
+    # suspendWhenHidden and why req(active_r()) is required alongside it).
+    outputOptions(output, paste0("cm_img_", sid), suspendWhenHidden = FALSE)
+    outputOptions(output, paste0("cm_map_", sid), suspendWhenHidden = FALSE)
+
+    output[[paste0("cm_dl_", sid)]] <- downloadHandler(
+      filename = function() paste0(s, "_", crop_r(), "_Area_", year_r(), ".png"),
+      content  = function(file) tryCatch(
+        generate_crop_png(file, s, crop_r(), year_r(), overlays_r()),
+        error = function(e) message("cm_dl_", sid, " error: ", e$message)
+      )
+    )
+  })
 }
 
 # ── Serve images ──────────────────────────────────────────────────────────────
@@ -1937,49 +1954,119 @@ addResourcePath("maps", normalizePath("maps", mustWork = FALSE))
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 ui <- page_navbar(
+  id           = "main_nav",
   title        = HTML('<span style="display:inline-flex; align-items:center; gap:8px;"><img src="images/magpieLogo.png" height="26" style="border-radius:50%; background-color:white; padding:2px;">MAgPIE-Brazil Scenario Viewer</span>'),
   window_title = "MAgPIE-Brazil Scenario Viewer",
   header = tags$head(
     tags$link(rel = "icon", type = "image/svg+xml", href = "images/favicon.svg"),
-    # Both map/image content types (Interactive ON = leaflet, OFF = static
-    # <img>) are sized by JS measurement, not a guessed `calc(100vh - Npx)`
-    # offset — a fixed px offset can never be exact, since it depends on the
-    # navbar's actual wrapped height (this app's navbar renders as 2 rows via
-    # custom flex CSS), the timeline row's height, font/zoom settings, etc.
-    # For leaflet, two attempts at guessing a bigger offset (120px, then
-    # 150px) both still left the map taller than the viewport. The static
-    # <img>'s `max-height: calc(100vh - 120px)` CSS looked fine at first
-    # because it's usually width- (not height-) constrained in practice — but
-    # with only 1 scenario selected the image gets the full row width and
-    # *does* become height-limited, hitting that same too-generous 120px
-    # budget and overflowing exactly like leaflet did.
+    # Any number of scenarios can be shown at once in the 3 map tabs (see
+    # map_stage_ui()) — every scenario gets a pre-rendered .map-slot, and
+    # this JS is what decides, live, (a) which ones are currently visible
+    # (reading each slot's own Scenarios switch checkbox directly — there's
+    # no conditionalPanel involved, see map_stage_ui()'s comment for why),
+    # (b) an N-item grid (rows x cols close to square, via ceil(sqrt(n))) so
+    # any number of maps still fits the row, and (c) each visible map/image's
+    # own size within its grid cell — all computed from real measurements,
+    # not a guessed `calc(100vh - Npx)` offset. A fixed px offset can't be
+    # exact (depends on the navbar's actual wrapped height — this app's
+    # navbar renders as 2 rows via custom flex CSS — the timeline row's
+    # height, font/zoom settings, etc.) — two rounds of guessing a bigger
+    # leaflet offset (120px, then 150px) still overflowed, and the static
+    # <img>'s `max-height` had the exact same bug hiding in the 1-scenario
+    # case (width-constrained normally, so it rarely hit its own budget,
+    # until a full-width single map made it height-constrained instead).
     #
-    # resizeMapFrames() measures the real gap directly for every mounted map:
-    # for leaflet widgets, sets `el.style.height` to exactly
-    # `window.innerHeight - (its own top position) - a small bottom margin`,
-    # then calls Leaflet's own `map.invalidateSize()` (the R `leaflet`
-    # package has no `invalidateSize()` proxy method, so this has to reach
-    # Leaflet's JS object directly via `HTMLWidgets.find(...).getMap()`); for
-    # static `<img>`s, sets `el.style.maxHeight` (not a forced `height` — the
-    # image should still be free to come out shorter than that when it's
-    # width-, not height-, constrained) to the same measured value. `MAP_H`
-    # (leaflet, in each map server function) and `.static-map-img`'s CSS
-    # `max-height` are both still set — they're just the *initial* paint
-    # value before this JS runs and corrects it exactly.
+    # layoutMapGrid() does (a) and (b): for every `.map-stage-row`, reads
+    # `data-scen-input` off each `.map-slot` to check that scenario's switch
+    # (`document.getElementById(id).checked`), shows/hides the slot to match,
+    # then sets `grid-template-columns`/`rows` to an N-based near-square grid
+    # and gives every visible slot an explicit pixel height so the whole grid
+    # exactly fills `window.innerHeight - (row's own top) - margin`, however
+    # many rows that ends up being.
     #
-    # Runs on window resize, and on every Shiny `shiny:value` event (fires
-    # whenever any output re-renders) rather than being wired to specific
-    # reactive triggers server-side — this one JS pass automatically also
-    # covers the case a map's *container width* changes via pure CSS reflow
-    # (e.g. Scenario 2 toggled on/off resizing the other map's slot), which
-    # neither Leaflet nor a plain `<img>`'s max-height notices on its own,
-    # without needing a dedicated per-tab server-side observer for it.
+    # resizeMapFrames() does (c) using each slot's now-known height as the
+    # size budget (instead of the raw viewport, like the pre-multi-scenario
+    # version of this function did): for leaflet widgets, sets `el.style.
+    # height` to the slot's height and calls Leaflet's own
+    # `map.invalidateSize()` (the R `leaflet` package has no
+    # `invalidateSize()` proxy method, so this has to reach Leaflet's JS
+    # object directly via `HTMLWidgets.find(...).getMap()`); for static
+    # `<img>`s, sets `el.style.maxHeight` (not a forced `height` — the image
+    # should still be free to come out shorter than that when it's width-,
+    # not height-, constrained) to the same value. `MAP_H` (leaflet, in each
+    # map server function) and `.static-map-img`'s CSS `max-height` are both
+    # still set — they're just the *initial* paint value before this JS runs
+    # and corrects it exactly.
+    #
+    # Triggers: window resize, every Shiny `shiny:value` event (fires
+    # whenever any output re-renders — covers a newly-rendered map's first
+    # paint), `shiny:connected` for the very first layout, and `change` on
+    # any Scenarios switch checkbox (`.scen-group input[type=checkbox]` —
+    # exists on all 7 tab sidebars, chart tabs included; harmless there since
+    # `layoutMapGrid()` only ever touches `.map-stage-row` elements, which
+    # only exist on the 3 map tabs). The `change` listener is what makes
+    # toggling a scenario re-flow the grid immediately, before the
+    # newly-shown map has even finished rendering server-side.
     tags$script(HTML("
+      function layoutMapGrid() {
+        document.querySelectorAll('.map-stage-row').forEach(function(row) {
+          // Scenario switches are synced across ALL 3 map tabs (see
+          // sync_shared_scenarios), so the 2 INACTIVE map tabs' rows also
+          // have visible.length > 0 — without this early exit, every trigger
+          // (window resize, every Shiny output re-render, every scenario
+          // toggle) did full grid-layout work, including a layout-forcing
+          // getBoundingClientRect() call, for all 3 tabs' rows every time,
+          // not just the one actually on screen. offsetParent is null for
+          // any element inside a display:none ancestor (i.e. an inactive
+          // bslib nav_panel tab-pane) — skip immediately, before touching
+          // any slot or doing any layout-forcing read, for such a row.
+          if (row.offsetParent === null) return;
+          var slots = Array.prototype.filter.call(row.children, function(el) {
+            return el.classList.contains('map-slot');
+          });
+          var visible = [];
+          slots.forEach(function(slot) {
+            var cb = document.getElementById(slot.getAttribute('data-scen-input'));
+            var on = cb ? cb.checked : false;
+            slot.style.display = on ? '' : 'none';
+            if (on) visible.push(slot);
+          });
+          if (visible.length === 0) return;
+          var n = visible.length;
+          // n===3 is a special case: ceil(sqrt(3))=2 cols would give a 2x2
+          // grid with an empty 4th cell (2 on top, 1 alone on the bottom) —
+          // 3 side by side in a single row reads better and was requested
+          // explicitly. n=1/2 already come out side-by-side naturally, and
+          // n>=4 keeps the near-square ceil(sqrt(n)) grid as-is (not part of
+          // this request).
+          var cols = (n === 3) ? 3 : Math.max(1, Math.ceil(Math.sqrt(n)));
+          var rows = Math.max(1, Math.ceil(n / cols));
+          var gap = 12;
+          row.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+          row.style.gridTemplateRows = 'repeat(' + rows + ', minmax(0, 1fr))';
+          var top = row.getBoundingClientRect().top;
+          var availH = window.innerHeight - top - 12;
+          var cellH = Math.max(100, (availH - gap * (rows - 1)) / rows);
+          row.style.height = (rows * cellH + (rows - 1) * gap) + 'px';
+          visible.forEach(function(slot) { slot.style.height = cellH + 'px'; });
+        });
+      }
       function resizeMapFrames() {
+        layoutMapGrid();
         document.querySelectorAll('.map-frame .leaflet.html-widget').forEach(function(el) {
-          var top = el.getBoundingClientRect().top;
-          var h = window.innerHeight - top - 12;
-          if (h > 100) el.style.height = h + 'px';
+          // el.style.display / slot.style.display only reflect whether that
+          // SCENARIO's switch is off — a scenario can be ON while its whole
+          // TAB is inactive (scenario selection is synced across all 3 map
+          // tabs), so that check alone doesn't catch (and skip) an inactive
+          // tab's content. offsetParent is null through a display:none
+          // ancestor, so it does — check it FIRST, before the layout-forcing
+          // slot.clientHeight read below, so hidden-tab elements cost one
+          // cheap read instead of a full clientHeight measurement each.
+          if (el.offsetParent === null) return;
+          var slot = el.closest('.map-slot');
+          if (!slot || slot.style.display === 'none') return;
+          var h = slot.clientHeight - 12;
+          if (h > 80) el.style.height = h + 'px';
           var widget = HTMLWidgets.find('#' + el.id);
           if (widget && widget.getMap) {
             var map = widget.getMap();
@@ -1987,14 +2074,53 @@ ui <- page_navbar(
           }
         });
         document.querySelectorAll('.map-frame .static-map-img').forEach(function(el) {
-          var top = el.getBoundingClientRect().top;
-          var h = window.innerHeight - top - 12;
-          if (h > 100) el.style.maxHeight = h + 'px';
+          if (el.offsetParent === null) return;
+          var slot = el.closest('.map-slot');
+          if (!slot || slot.style.display === 'none') return;
+          var h = slot.clientHeight - 12;
+          if (h > 80) el.style.maxHeight = h + 'px';
         });
       }
-      window.addEventListener('resize', resizeMapFrames);
-      $(document).on('shiny:value', function(ev) { setTimeout(resizeMapFrames, 0); });
+      // Debounced: a single year/scenario/class change typically fires
+      // shiny:value once per affected output (e.g. once per scenario shown),
+      // each independently scheduling a resize — without collapsing those
+      // into one pass, N visible scenarios meant N full (layout-forcing)
+      // passes back to back for what the user experiences as one action.
+      var _resizeTimer = null;
+      function scheduleResizeMapFrames() {
+        if (_resizeTimer) clearTimeout(_resizeTimer);
+        _resizeTimer = setTimeout(function() { _resizeTimer = null; resizeMapFrames(); }, 30);
+      }
+      window.addEventListener('resize', scheduleResizeMapFrames);
+      $(document).on('shiny:value', scheduleResizeMapFrames);
       $(document).on('shiny:connected', function(ev) { setTimeout(resizeMapFrames, 200); });
+      $(document).on('change', '.scen-group input[type=checkbox]', scheduleResizeMapFrames);
+
+      // Icon-only Chart type dropdown (chart_type_ui()) — the real Shiny
+      // input is a hidden radioButtons() (see that function's comment for
+      // why); this just keeps the visible dropdown toggle/menu in sync with
+      // it. Every chart_type_ui() instance is part of the STATIC sidebar UI
+      // (never (re)created via renderUI), so a single one-time binding on
+      // shiny:connected is enough — no need to re-bind on later DOM changes
+      // the way the map grid JS does.
+      $(document).on('shiny:connected', function() {
+        document.querySelectorAll('.chart-type-dropdown').forEach(function(dd) {
+          var fullId = dd.getAttribute('data-chart-id');
+          var toggle = dd.querySelector('.chart-type-toggle');
+          dd.querySelectorAll('.chart-type-item').forEach(function(item) {
+            item.addEventListener('click', function(e) {
+              e.preventDefault();
+              var val   = item.getAttribute('data-value');
+              var icon  = item.getAttribute('data-icon');
+              var radio = dd.querySelector('input[name=\"' + fullId + '\"][value=\"' + val + '\"]');
+              if (radio) { radio.checked = true; $(radio).trigger('change'); }
+              toggle.innerHTML = '<i class=\"fas fa-' + icon + '\"></i>';
+              dd.querySelectorAll('.chart-type-item').forEach(function(i2) { i2.classList.remove('active'); });
+              item.classList.add('active');
+            });
+          });
+        });
+      });
     ")),
     tags$style(HTML("
       .navbar { background: linear-gradient(90deg, #2E7D32 0%, #C8A000 50%, #002776 100%) !important; }
@@ -2025,9 +2151,36 @@ ui <- page_navbar(
          Period now lives in the timeline above the map, not the sidebar,
          so Layers directly follows the class/crop dropdown in all 3 tabs). */
       .layers-group-mp, .layers-group-cm, .layers-group-df { margin-top: 8px; }
+      /* aux_maps_teaser_ui() — placeholder 'Coming soon' row, last item in
+         all 3 map sidebars. Styled to visibly read as inactive/disabled
+         (muted colours, no hover affordance) rather than a real control,
+         since it isn't one yet. */
+      .aux-maps-group { margin-top: 8px; }
+      .aux-maps-soon {
+        display: flex; align-items: center; gap: 8px;
+        padding: 7px 10px; border-radius: 6px;
+        background: #f0f0f0; color: #888; font-size: 0.8rem;
+      }
+      .aux-maps-soon i { font-size: 0.95rem; }
       /* Same breathing room before Years in the chart tabs (Land Use /
          Emissions / Crops / Livestock) as Layers gets in the map tabs. */
       .years-group { margin-top: 8px; }
+      /* chart_type_ui() — icon-only Chart type dropdown (mirrors MapBiomas'
+         UI, per user request), replacing the old text-labelled radioButtons
+         group. The real Shiny-bound radioButtons is still there (see that
+         function's comment) but visually hidden; only the styled toggle
+         button + dropdown menu are visible. */
+      .chart-type-hidden-radio { display: none; }
+      .chart-type-toggle {
+        width: 34px; height: 30px; padding: 0; display: inline-flex;
+        align-items: center; justify-content: center;
+      }
+      .chart-type-toggle::after { display: none; }
+      .chart-type-dropdown .dropdown-item.active,
+      .chart-type-dropdown .dropdown-item:active {
+        background-color: #2E7D32; color: white;
+      }
+      .chart-type-dropdown .dropdown-item i { width: 16px; text-align: center; margin-right: 4px; }
       /* Maps tabs — year/period timeline (radioButtons styled as a segmented button-group) */
       #mp_year.shiny-input-container, #cm_year.shiny-input-container,
       #df_period.shiny-input-container { margin-bottom: 0; }
@@ -2065,11 +2218,21 @@ ui <- page_navbar(
       #mp_year input[type='radio']:checked + span,
       #cm_year input[type='radio']:checked + span,
       #df_period input[type='radio']:checked + span { background: #2E7D32; color: white; }
-      /* map_stage_ui() — 1-2 map slots side by side, each with a Download PNG
-         button pinned to its own corner (see map_stage_ui()).
-         .map-slot (flex:1, no explicit height) just distributes width
-         between 1-2 maps; .map-frame is the actual positioning anchor for
-         the download button, and is sized differently per content type:
+      /* map_stage_ui() — one map slot per scenario with a switch in that tab,
+         shown/hidden and laid out into an N-item grid entirely by JS
+         (layoutMapGrid() in tags$head() — see its comment there for the
+         full reasoning). This CSS just sets the DEFAULTS layoutMapGrid()
+         then overrides via inline style once it runs (display:grid with 1
+         column/row as a same-page fallback before JS executes, and the
+         .map-frame sizing rules below, which layoutMapGrid() doesn't touch).
+         .map-slot itself carries NO explicit width/height in this
+         stylesheet — layoutMapGrid() always sets both via inline style
+         (grid-template-columns/rows on the row, height in px on each slot)
+         before anything is visible to the user, and columns get their width
+         for free from the grid's own (already-definite) row width via the
+         `1fr` track sizing.
+         .map-frame is the actual positioning anchor for the download
+         button, and is sized differently per content type:
           - static <img>: shrink-wraps to the image's real rendered box
             (display:inline-block, centered in the slot via `justify-
             content:center` on .map-slot) — this is what keeps the button
@@ -2088,8 +2251,14 @@ ui <- page_navbar(
             apply since there's no intrinsic content size to shrink to.
          :has() distinguishes the two cases live, including content inserted
          asynchronously by Shiny/Leaflet's own JS after initial page load. */
-      .map-stage-row { display: flex; gap: 12px; align-items: flex-start; }
-      .map-slot { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; }
+      .map-stage-row {
+        display: grid; gap: 12px;
+        grid-template-columns: 1fr; grid-template-rows: 1fr;
+      }
+      .map-slot {
+        display: flex; justify-content: center; align-items: center;
+        min-width: 0; min-height: 0; overflow: hidden;
+      }
       .map-frame { position: relative; }
       .map-frame:has(.static-map-img) { display: inline-block; max-width: 100%; }
       .map-frame:has(.leaflet-container) { display: block; width: 100%; }
@@ -2155,41 +2324,54 @@ ui <- page_navbar(
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lv", livestock_map, "Product")),
                    uiOutput("lv_ui"))),
 
-  nav_panel(HTML("&#x1F30D; Land Use Maps"),
+  nav_panel(HTML("&#x1F30D; Land Use Maps"), value = "mp",
     layout_sidebar(sidebar = sidebar(maps_sidebar_ui()),
-                   tagList(map_year_timeline_ui("mp", selected = "2020"), map_stage_ui("mp")))),
+                   tagList(map_year_timeline_ui("mp", selected = "1995"), map_stage_ui("mp", mz_scenarios)))),
 
-  nav_panel(HTML("&#x1F331; Crop Maps"),
+  nav_panel(HTML("&#x1F331; Crop Maps"), value = "cm",
     layout_sidebar(sidebar = sidebar(crop_maps_sidebar_ui()),
-                   tagList(map_year_timeline_ui("cm", selected = "2020"), map_stage_ui("cm")))),
+                   tagList(map_year_timeline_ui("cm", selected = "1995"), map_stage_ui("cm", mz_crop_scenarios)))),
 
-  nav_panel(HTML("&#x1FA93; Deforestation Maps"),
+  nav_panel(HTML("&#x1FA93; Deforestation Maps"), value = "df",
     layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),
                    tagList(map_year_timeline_ui("df", field = "period",
                                                choices = names(DEFOR_PERIODS),
                                                selected = names(DEFOR_PERIODS)[1]),
-                          map_stage_ui("df"))))
+                          map_stage_ui("df", mz_scenarios))))
 )
 
-# ── Scenario selection shared across chart tabs ───────────────────────────────
-# Land Use / Emissions / Crops / Livestock each render their own scenario
-# switches (scenario_switches_ui), but per user request the selection should
-# carry over between them instead of being picked per tab: toggling a
-# scenario on one tab keeps the other three in sync. A single reactiveVal
-# holds the "current" selection; every tab's switches both feed it (on user
-# toggle) and get pushed back into sync with it (on any tab's toggle) — the
-# same update_switch-on-change pattern already used above for the Start-at-
-# zero/Same-scale mutual exclusion, just fanned out across 4 tabs x N
-# scenarios instead of 2 switches. `get_selected_scenarios_r()` reads
-# straight from `input`, so no change needed there — this only keeps the
-# switches themselves consistent.
-CHART_SCEN_PREFIXES <- c("lu", "em", "cr", "lv")
+# ── Scenario selection shared across ALL tabs (chart + map) ───────────────────
+# Every tab with a Scenarios switch group (Land Use / Emissions / Crops /
+# Livestock, and — since the map tabs also became switch-based, see
+# map_stage_ui() — Land Use Maps / Deforestation Maps / Crop Maps) shares one
+# selection instead of being picked per tab: toggling a scenario on one tab
+# keeps the others in sync. A single reactiveVal holds the "current"
+# selection (as a subset of `available_scenarios`, the widest vocabulary —
+# every tab's own scenario list is a subset of it); every tab's switches both
+# feed it (on user toggle) and get pushed back into sync with it (on any
+# tab's toggle) — the same update_switch-on-change pattern already used above
+# for the Start-at-zero/Same-scale mutual exclusion, fanned out across 7
+# tabs x N scenarios. `get_selected_scenarios_r()` reads straight from
+# `input`, so no change needed there — this only keeps the switches
+# themselves consistent.
+#
+# Map tabs only render a switch for scenarios that also have the required
+# .mz file(s) (`mz_scenarios`/`mz_crop_scenarios`, both subsets of
+# `available_scenarios`) — TAB_SCENARIO_SETS captures exactly which
+# scenarios each tab has a switch for, so a scenario selected on a chart tab
+# but missing its .mz data simply has no switch to sync into on a map tab
+# (nothing errors — `id` just never matches an existing input).
+TAB_SCENARIO_SETS <- list(
+  lu = available_scenarios, em = available_scenarios,
+  cr = available_scenarios, lv = available_scenarios,
+  mp = mz_scenarios, df = mz_scenarios, cm = mz_crop_scenarios
+)
 
 sync_shared_scenarios <- function(input, session) {
   shared <- reactiveVal(tab_default_selected)
 
-  lapply(CHART_SCEN_PREFIXES, function(prefix) {
-    lapply(available_scenarios, function(s) {
+  lapply(names(TAB_SCENARIO_SETS), function(prefix) {
+    lapply(TAB_SCENARIO_SETS[[prefix]], function(s) {
       id <- paste0(prefix, "_scen_", make.names(s))
       observeEvent(input[[id]], {
         cur <- shared()
@@ -2202,8 +2384,8 @@ sync_shared_scenarios <- function(input, session) {
 
   observeEvent(shared(), {
     sel <- shared()
-    for (prefix in CHART_SCEN_PREFIXES) {
-      for (s in available_scenarios) {
+    for (prefix in names(TAB_SCENARIO_SETS)) {
+      for (s in TAB_SCENARIO_SETS[[prefix]]) {
         id   <- paste0(prefix, "_scen_", make.names(s))
         want <- s %in% sel
         if (!identical(isTRUE(input[[id]]), want))

@@ -17,10 +17,10 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 
 ### 📈 Chart type
-Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Bar chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap.
+Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Column chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap. The picker is a small icon button (📈-style, like MapBiomas) — click it to open a menu of the 3 chart types, pick one, and the button collapses back to just that icon.
 
-### 🔗 Scenario selection is shared across chart tabs
-Turning a scenario on or off in the Land Use, Emissions, Crops, or Livestock sidebar carries over to the other three automatically — pick your scenarios once and they stay the same everywhere.
+### 🔗 Scenario selection is shared across every tab
+Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Livestock, or any of the 3 map tabs — carries over to all the others automatically (map tabs only sync scenarios that have the map data available for them). Pick your scenarios once and they stay the same everywhere.
 
 ### 🏞️ Land Use — Region breakdown
 - The **Region** switch (Country / Biomes) appears right after **Years** in the Land Use sidebar
@@ -34,11 +34,12 @@ Turning a scenario on or off in the Land Use, Emissions, Crops, or Livestock sid
 - Works the same way: 6 biome mini-charts, a combined table with biome rows + a Total row per scenario matching the Country view exactly
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
-- Compare two scenarios visually on interactive maps
+- **Scenarios** are toggle switches, same as the chart tabs — turn on as many as you want to compare side by side, not just two. They lay themselves out into a grid that always fits your screen, however many are on
 - **Interactive** switch (first control in the sidebar, **off by default**): OFF shows fast pre-rendered static images for the selected scenario(s) — if they don't exist yet, the app generates them automatically the first time for each scenario (with a progress bar showing which map is currently being drawn), then it's instant afterwards. Switch it ON for the live pan/zoom map instead. Static images always show the States + Biomes overlay; the Layers switches are hidden in this mode since the overlay is baked into the image
 - Pick the year (or, on **Deforestation Maps**, the period) from a timeline above the map — ◀ ▶ arrows + a row of buttons — instead of a sidebar dropdown
 - Toggle map **Layers** on/off with sliding switches (Interactive mode only): Country border, States, Biomes, Matopiba region, Legal Amazon
 - Each map has its own small **Download PNG** button pinned to its bottom-left corner — no need to dig through the sidebar
+- **Auxiliary maps** *(coming soon)* — historical-data map layers, shown alongside the scenario maps the same way; not available yet
 
 ---
 
