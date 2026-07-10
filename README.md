@@ -1,4 +1,4 @@
-# 🇧🇷 MAgPIE-Brazil Scenario Viewer
+# MAgPIE-Brazil Scenario Viewer
 
 An interactive web application for exploring and comparing land-use scenarios produced by the [MAgPIE](https://github.com/magpiemodel/magpie) model for Brazil. No coding required to use it — just open the app in your browser and explore.
 

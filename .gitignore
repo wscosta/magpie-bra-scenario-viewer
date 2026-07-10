@@ -4,6 +4,7 @@ output/*/
 !output/BRA_capEmissions/
 maps/*
 !maps/IBGE/
+!maps/Mapbiomas_C10/
 data/processed/
 logs/
 .Rhistory
