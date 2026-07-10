@@ -17,4 +17,5 @@ build_biome_mapping.R
 build_biome_map_png.R
 build_ibge_cropland.R
 build_ibge_crops.R
+build_mapbiomas_landuse.R
 *.tmp.*

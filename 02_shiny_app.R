@@ -1157,12 +1157,97 @@ observe_year_timeline <- function(input, session, id, field = "year", choices = 
 }
 
 land_class_cfg <- list(
-  "Cropland"                = list(code = "crop",       palette = "Reds"),
   "Primary Forest"          = list(code = "primforest", palette = "Greens"),
   "Secondary Forest"        = list(code = "secdforest", palette = "Greens"),
+  "Cropland"                = list(code = "crop",       palette = "Reds"),
   "Pastures and Rangelands" = list(code = "past",       palette = "Purples"),
   "Other Land"              = list(code = "other",      palette = "RdPu"),
   "Urban"                   = list(code = "urban",      palette = "Greys")
+)
+
+# MapBiomas Collection 10's 30 real classes (Total/NoData excluded — see
+# build_mapbiomas_landuse.R), each with a palette. `code` is just the class
+# name itself here (unlike land_class_cfg/crop_map_cfg, which map a display
+# name to a short MAgPIE code) — there's no MAgPIE-code equivalent for most
+# of these classes, so the display name doubles as the lookup key end to
+# end, exactly as build_mapbiomas_landuse.R built the raster's layer names.
+# Palette per class mirrors mapbiomas-luh3-brazil/03_createMapBiomasLandMaps.R
+# (that project's own map-generation script) via its
+# mapbiomas_to_luh3_mapping.csv — see build_mapbiomas_landuse.R's header
+# comment for the full LUH3-category reasoning. List order is grouped by
+# land type (forest, other natural, farming, non-vegetated/urban), matching
+# MapBiomas' own legend convention — this is also the order the "Mapbiomas
+# Class" selectInput shows them in (`choices = names(mapbiomas_class_cfg)`).
+mapbiomas_class_cfg <- list(
+  "Forest Formation"               = list(code = "Forest Formation",               palette = "Greens"),
+  "Savanna Formation"               = list(code = "Savanna Formation",               palette = "Greens"),
+  "Mangrove"                         = list(code = "Mangrove",                         palette = "Greens"),
+  "Floodable Forest"                 = list(code = "Floodable Forest",                 palette = "Greens"),
+  "Wooded Sandbank Vegetation"        = list(code = "Wooded Sandbank Vegetation",        palette = "Greens"),
+  "Forest Plantation"                 = list(code = "Forest Plantation",                 palette = "Greens"),
+  "Wetland"                           = list(code = "Wetland",                           palette = "RdPu"),
+  "Grassland"                         = list(code = "Grassland",                         palette = "RdPu"),
+  "Hypersaline Tidal Flat"            = list(code = "Hypersaline Tidal Flat",            palette = "RdPu"),
+  "Rocky Outcrop"                     = list(code = "Rocky Outcrop",                     palette = "RdPu"),
+  "Herbaceous Sandbank Vegetation"    = list(code = "Herbaceous Sandbank Vegetation",    palette = "RdPu"),
+  "Beach"                             = list(code = "Beach",                             palette = "RdPu"),
+  "Other non Vegetated Areas"         = list(code = "Other non Vegetated Areas",         palette = "RdPu"),
+  "Other non Forest Formations"       = list(code = "Other non Forest Formations",       palette = "RdPu"),
+  "River"                             = list(code = "River",                             palette = "RdPu"),
+  "Aquaculture"                       = list(code = "Aquaculture",                       palette = "RdPu"),
+  "Pasture"                           = list(code = "Pasture",                           palette = "Purples"),
+  "Soybean"                           = list(code = "Soybean",                           palette = "Reds"),
+  "Sugar cane"                        = list(code = "Sugar cane",                        palette = "Reds"),
+  "Rice"                              = list(code = "Rice",                              palette = "Reds"),
+  "Other Temporary Crops"             = list(code = "Other Temporary Crops",             palette = "Reds"),
+  "Coffee"                            = list(code = "Coffee",                            palette = "Reds"),
+  "Citrus"                            = list(code = "Citrus",                            palette = "Reds"),
+  "Palm Oil"                          = list(code = "Palm Oil",                          palette = "Reds"),
+  "Other Perennial Crops"             = list(code = "Other Perennial Crops",             palette = "Reds"),
+  "Cotton (beta)"                     = list(code = "Cotton (beta)",                     palette = "Reds"),
+  "Mosaic of Uses"                    = list(code = "Mosaic of Uses",                    palette = "Blues"),
+  "Urban Area"                        = list(code = "Urban Area",                        palette = "Greys"),
+  "Mining"                            = list(code = "Mining",                            palette = "Greys"),
+  "Photovoltaic Power Plant (beta)"   = list(code = "Photovoltaic Power Plant (beta)",   palette = "Greys")
+)
+
+# Default Mapbiomas class to pre-select when the switch is turned ON, keyed
+# by whichever Land Use Class (land_class_cfg) is currently selected — the
+# closest single MapBiomas class match for each, per user request ("deixe a
+# classe que mais parece com o correspondente"). No MapBiomas class is a
+# perfect 1:1 equivalent for "Cropland"/"Other Land" (MapBiomas has no
+# aggregate "Agriculture"/"Other" category, only individual classes), so
+# these two are a judgment call: Soybean (Brazil's single largest crop) and
+# "Other non Vegetated Areas" (closest by name). The other 4 are exact/near-
+# exact matches (Secondary Forest -> Forest Plantation is the only class
+# build_mapbiomas_landuse.R's LUH3 mapping assigns to "secdf", the same code
+# land_class_cfg's own "Secondary Forest" entry uses).
+MAPBIOMAS_DEFAULT_MATCH <- c(
+  "Cropland"                = "Soybean",
+  "Primary Forest"          = "Forest Formation",
+  "Secondary Forest"        = "Forest Plantation",
+  "Pastures and Rangelands" = "Pasture",
+  "Other Land"              = "Other non Vegetated Areas",
+  "Urban"                   = "Urban Area"
+)
+
+# Crop Maps -> MapBiomas class match, per user request ("temos soybean, rice
+# e sugar cane [no Mapbiomas], põe mapas para estas 3, e pras outras fala que
+# não há disponível"). Unlike MAPBIOMAS_DEFAULT_MATCH (a "closest match" for
+# every Land Use Class, always something), this is a real 1:1 identity match
+# for exactly 3 of crop_map_cfg's 6 crops — MapBiomas has no separate class
+# for Maize/Beans/Cassava (maize in particular falls into the "Other
+# Temporary Crops" bucket, not broken out on its own), so those 3 are
+# deliberately absent from this vector rather than mapped to an approximate
+# stand-in — `unname(MAPBIOMAS_CROP_MATCH[crop_name])` returns NA for them,
+# which is the trigger for the "not available" message everywhere below
+# (same NA-means-unavailable convention as load_crop_area_raster_any()).
+# Note the value differs from the key for Sugarcane: MapBiomas' own class is
+# named "Sugar cane" (with a space), not "Sugarcane".
+MAPBIOMAS_CROP_MATCH <- c(
+  "Soybean"   = "Soybean",
+  "Rice"      = "Rice",
+  "Sugarcane" = "Sugar cane"
 )
 
 mz_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
@@ -1225,11 +1310,15 @@ IBGE_SCEN     <- "IBGE"   # cache key / maps/ subfolder / display name
 # were real 2025 data.
 IBGE_YEAR_SOURCE_NOTE <- c("2025" = "2024")
 
-# Shared by load_ibge_land_raster() (Cropland total, build_ibge_cropland.R)
-# and load_ibge_crop_raster() (Soybean/Maize/Sugarcane, build_ibge_crops.R) —
-# both read a *.rds built from a Brazil-cells-only CSV (not a global .mz), so
-# both hit the same envelope issue described below.
-read_ibge_style_raster <- function(rds_path, cache_env, cache_key) {
+# Shared by load_ibge_land_raster() (Cropland total, build_ibge_cropland.R),
+# load_ibge_crop_raster() (Soybean/Maize/.../Cassava, build_ibge_crops.R),
+# and load_mapbiomas_raster() (MapBiomas C10, build_mapbiomas_landuse.R) —
+# all three read a *.rds built from a Brazil-cells-only CSV (not a global
+# .mz), so all three hit the same envelope issue described below. Named
+# generically (not "ibge_...") since MapBiomas isn't IBGE data at all — this
+# helper only cares that the source is a Brazil-cells-only magclass object,
+# regardless of which agency produced it.
+read_cell_csv_raster <- function(rds_path, cache_env, cache_key) {
   if (exists(cache_key, envir = cache_env)) return(get(cache_key, envir = cache_env))
   if (!file.exists(rds_path)) return(NULL)
   land <- readRDS(rds_path) * 1000   # Mha -> 1000 ha, same as load_land_raster()
@@ -1260,10 +1349,21 @@ read_ibge_style_raster <- function(rds_path, cache_env, cache_key) {
   r_br
 }
 
-load_ibge_land_raster <- function() read_ibge_style_raster(IBGE_LAND_RDS, .land_cache, IBGE_SCEN)
+load_ibge_land_raster <- function() read_cell_csv_raster(IBGE_LAND_RDS, .land_cache, IBGE_SCEN)
+
+# MapBiomas Collection 10 land-use layer, see build_mapbiomas_landuse.R.
+# Own cache (not .land_cache) since it's keyed by a different pseudo-scenario
+# name, but otherwise loaded identically to the IBGE Cropland layer.
+MAPBIOMAS_LAND_RDS <- "data/rds/mapbiomasC10Land.rds"
+MAPBIOMAS_SCEN      <- "Mapbiomas_C10"   # cache key / maps/ subfolder / display name
+.mapbiomas_cache    <- new.env(parent = emptyenv())
+
+load_mapbiomas_raster <- function() read_cell_csv_raster(MAPBIOMAS_LAND_RDS, .mapbiomas_cache, MAPBIOMAS_SCEN)
 
 load_land_raster_any <- function(folder) {
-  if (identical(folder, IBGE_SCEN)) load_ibge_land_raster() else load_land_raster(folder)
+  if (identical(folder, IBGE_SCEN)) return(load_ibge_land_raster())
+  if (identical(folder, MAPBIOMAS_SCEN)) return(load_mapbiomas_raster())
+  load_land_raster(folder)
 }
 
 # Years actually present in the IBGE raster — derived from the raster itself
@@ -1273,6 +1373,54 @@ ibge_land_years <- function() {
   r <- load_ibge_land_raster()
   if (is.null(r)) return(character(0))
   unique(sub("^y([0-9]+)\\.\\..*$", "\\1", names(r)))
+}
+
+# A layer can exist BY NAME but be entirely NA: magclass::as.magpie(tidy =
+# TRUE) (used by all 3 build_*.R scripts above) auto-completes the full
+# [cell, year, class] cartesian grid, so a (year, class) combo the source
+# data never actually reported — e.g. MapBiomas C10's "Photovoltaic Power
+# Plant (beta)" has no data before 2020, since that MapBiomas class simply
+# didn't exist as a category yet — still gets a named layer, just filled
+# entirely with NA. Masked-out non-Brazil cells are ALSO NA (see
+# read_cell_csv_raster()'s terra::mask() step), so a genuinely-available
+# layer always has a mix of NA (outside Brazil) and real numbers (inside);
+# only a truly-absent combo is 100% NA. Cropland/Crops never hit this in
+# practice (every year they cover has data for every one of their classes),
+# but MapBiomas C10's 30 classes were introduced/retired at different times,
+# so this check is required for it to behave correctly — added here, in the
+# shared land-layer lookup, rather than special-cased per source, since a
+# plain `layer_nm %in% names(r_full)` check is harmless-but-insufficient for
+# every source, not just MapBiomas.
+land_layer_available <- function(r_full, layer_nm) {
+  layer_nm %in% names(r_full) && !all(is.na(terra::values(r_full[[layer_nm]])))
+}
+
+# Years actually available for one MapBiomas class (a subset of
+# LAND_MAP_YEARS — not every class covers every year, see
+# build_mapbiomas_landuse.R). Used both by the server-side "not available"
+# guard (output$mp_img_MAPBIOMAS) and, via mapbiomas_years_json() below, by
+# the client-side download-button visibility condition.
+mapbiomas_years_for_class <- function(cls) {
+  r <- load_mapbiomas_raster()
+  if (is.null(r)) return(character(0))
+  Filter(function(yr) land_layer_available(r, paste0("y", yr, "..", cls)), LAND_MAP_YEARS)
+}
+
+# A JS object literal, {"Forest Formation":["1995",...], ...}, one entry per
+# Mapbiomas class — injected into the page as `window.MAPBIOMAS_YEARS` (see
+# the <script> tag next to map_stage_ui("mp", ...)) so mp_mapbiomas_extra's
+# dl_condition can check per-class year availability purely client-side,
+# without a server round-trip. Unlike mp_ibge_extra's dl_condition (a single
+# year array, since Cropland covers the same years regardless of anything
+# else), MapBiomas needs a per-CLASS lookup because coverage genuinely
+# differs by class (e.g. "Photovoltaic Power Plant (beta)" is 2020-only).
+mapbiomas_years_json <- function() {
+  pairs <- vapply(names(mapbiomas_class_cfg), function(cls) {
+    yrs <- mapbiomas_years_for_class(cls)
+    sprintf('"%s":[%s]', gsub('"', '\\\\"', cls, fixed = TRUE),
+            paste0('"', yrs, '"', collapse = ","))
+  }, character(1))
+  paste0("{", paste(pairs, collapse = ","), "}")
 }
 
 MAP_OVERLAY_GROUPS        <- c("Country", "States", "Biomes", "Matopiba", "Legal Amazon")
@@ -1305,22 +1453,32 @@ aux_maps_teaser_ui <- function() {
   )
 }
 
-# The first "auxiliary map" feature, Land Use Maps only (Deforestation
-# Maps/Crop Maps still show aux_maps_teaser_ui() above — no IBGE-equivalent
-# source for those yet). A single switch (not scenario_switches_ui() — this
-# isn't a scenario, it's one fixed historical layer) that shows/hides one more
-# map_stage_ui() grid slot, same interaction pattern as the Scenarios
-# switches. `scen-group` is added alongside `aux-maps-group` purely so the
-# existing delegated JS listener
+# The first "auxiliary map" feature, Land Use Maps only (Deforestation Maps
+# still shows aux_maps_teaser_ui() above — no historical source for it yet).
+# One or more switches (not scenario_switches_ui() — these aren't scenarios,
+# they're fixed historical layers) under a single "Historical Data" label,
+# each showing/hiding its own map_stage_ui() grid slot — same interaction
+# pattern as the Scenarios switches. `scen-group` is added alongside
+# `aux-maps-group` purely so the existing delegated JS listener
 # ($(document).on('change', '.scen-group input[type=checkbox]', ...)) also
-# re-flows the grid when this switch is toggled, without touching the JS.
-# `label` defaults to the original Land Use Maps wording; Crop Maps passes
-# "IBGE (Crops)" instead since that switch covers Soybean/Maize/Sugarcane,
-# not a cropland total.
-ibge_switch_ui <- function(prefix, label = "IBGE (Cropland)") {
+# re-flows the grid when any of these switches is toggled, without touching
+# the JS.
+#
+# `entries` is a list of list(key =, label =) — each becomes a switch with
+# id `{prefix}_hist_{key}` (e.g. key = "ibge" -> "mp_hist_ibge", unchanged
+# from when this was the single-switch ibge_switch_ui()). Originally one
+# switch per call (Land Use Maps: IBGE only; Crop Maps: IBGE only, different
+# label) — generalized to N switches under one shared label when the
+# MapBiomas C10 layer was added alongside IBGE on Land Use Maps, since a
+# second top-level "Historical Data" label per switch would have been
+# redundant (matches how "Scenarios"/"Layers" already group N switches under
+# one label each).
+hist_data_switches_ui <- function(prefix, entries) {
   div(class = "aux-maps-group scen-group",
       tags$label("Historical Data", class = "control-label"),
-      input_switch(paste0(prefix, "_hist_ibge"), label, value = FALSE))
+      lapply(entries, function(e)
+        input_switch(paste0(prefix, "_hist_", e$key), e$label, value = FALSE))
+  )
 }
 
 # map_stage_ui()'s `extra` entry for the IBGE slot on the Land Use Maps tab —
@@ -1336,6 +1494,18 @@ mp_ibge_extra <- list(list(
   dl_condition = sprintf(
     "[%s].indexOf(input.mp_year) > -1",
     paste0("'", ibge_land_years(), "'", collapse = ",")
+  )
+))
+
+# Same idea for the MapBiomas C10 slot, but the condition reads
+# window.MAPBIOMAS_YEARS (see mapbiomas_years_json() above and the <script>
+# tag next to map_stage_ui("mp", ...)) instead of a fixed year array, since
+# availability depends on which class is selected too.
+mp_mapbiomas_extra <- list(list(
+  sid = "MAPBIOMAS", switch_id = "mp_hist_mapbiomas",
+  dl_condition = paste0(
+    "window.MAPBIOMAS_YEARS[input.mp_mapbiomas_class] && ",
+    "window.MAPBIOMAS_YEARS[input.mp_mapbiomas_class].indexOf(input.mp_year) > -1"
   )
 ))
 
@@ -1493,7 +1663,7 @@ generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) 
   r_full <- load_land_raster_any(scen)
   if (is.null(r_full)) return(invisible(NULL))
   layer_nm <- paste0("y", yr, "..", cfg$code)
-  if (!layer_nm %in% names(r_full)) return(invisible(NULL))
+  if (!land_layer_available(r_full, layer_nm)) return(invisible(NULL))
   r_layer <- r_full[[layer_nm]]
 
   n_col <- length(LAND_BREAKS) - 1
@@ -1580,6 +1750,32 @@ ensure_ibge_maps_ready <- function() {
                    detail_labels = paste("IBGE Cropland", yrs))
 }
 
+# MapBiomas C10 version — unlike ensure_ibge_maps_ready() (one class, a
+# uniform year list) this has to check availability per (class, year) pair
+# individually via land_layer_available(), since coverage genuinely differs
+# by class (see build_mapbiomas_landuse.R). Generates every available combo
+# across all 30 classes on first activation (matches this app's established
+# pattern — ensure_land_maps_ready() already does the same "generate
+# everything for this source up front" for scenarios, e.g. 72 combos per
+# scenario), not just the currently-selected class, so switching classes in
+# static mode is instant afterward instead of re-triggering generation.
+ensure_mapbiomas_maps_ready <- function() {
+  r <- load_mapbiomas_raster()
+  if (is.null(r)) return(invisible(TRUE))
+  combos <- expand.grid(cls = names(mapbiomas_class_cfg), yr = LAND_MAP_YEARS, stringsAsFactors = FALSE)
+  avail  <- mapply(function(cls, yr) land_layer_available(r, paste0("y", yr, "..", cls)),
+                   combos$cls, combos$yr)
+  combos <- combos[avail, ]
+  file_names <- paste0(MAPBIOMAS_SCEN, "_", gsub(" ", "_", combos$cls), "_", combos$yr, ".png")
+  gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
+    cls <- combos$cls[i]; yr <- combos$yr[i]
+    function() generate_land_png(file.path("maps", MAPBIOMAS_SCEN, "landUse", file_names[i]),
+                                 MAPBIOMAS_SCEN, cls, yr, mapbiomas_class_cfg[[cls]], STATIC_MAP_OVERLAYS)
+  })
+  ensure_maps_ready(MAPBIOMAS_SCEN, "landUse", file_names, gen_calls, "Mapbiomas C10",
+                   detail_labels = paste(combos$cls, combos$yr))
+}
+
 make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_name,
                                   visible_overlays = MAP_OVERLAY_GROUPS) {
   r_full <- load_land_raster_any(folder)
@@ -1588,7 +1784,7 @@ make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_
              addControl(paste("No .mz file for", folder), position = "topright"))
   }
   layer_nm <- paste0("y", year, "..", class_code)
-  if (!layer_nm %in% names(r_full)) {
+  if (!land_layer_available(r_full, layer_nm)) {
     return(leaflet() %>% addTiles() %>%
              addControl(paste("Year", year, "not available"), position = "topright"))
   }
@@ -1628,9 +1824,17 @@ maps_sidebar_ui <- function() {
     scenario_switches_ui("mp", mz_scenarios),
     selectInput("mp_class", "Land Use Class",
                 choices  = names(land_class_cfg),
-                selected = "Cropland"),
+                selected = "Primary Forest"),
     conditionalPanel(condition = "input.mp_interactive", map_layer_switches_ui("mp")),
-    ibge_switch_ui("mp")
+    hist_data_switches_ui("mp", list(
+      list(key = "ibge", label = "IBGE (Cropland)"),
+      list(key = "mapbiomas", label = "Mapbiomas C10")
+    )),
+    conditionalPanel(
+      condition = "input.mp_hist_mapbiomas",
+      selectInput("mp_mapbiomas_class", "Mapbiomas Class",
+                  choices = names(mapbiomas_class_cfg))
+    )
   )
 }
 
@@ -1768,6 +1972,61 @@ make_maps_server <- function(input, output, session) {
     content  = function(file) tryCatch(
       generate_land_png(file, IBGE_SCEN, "Cropland", year_r(), land_class_cfg[["Cropland"]], overlays_r()),
       error = function(e) message("mp_dl_IBGE error: ", e$message)
+    )
+  )
+
+  # MapBiomas C10 historical layer (see hist_data_switches_ui(), the
+  # mp_mapbiomas_class selectInput in maps_sidebar_ui(), map_stage_ui()'s
+  # `extra` slot, load_mapbiomas_raster()) — same "fixed layer, not a
+  # scenario" reasoning as the IBGE block above, written directly rather
+  # than folded into the lapply(mz_scenarios) loop, and likewise NOT wired
+  # into TAB_SCENARIO_SETS/sync_shared_scenarios.
+  mapbiomas_on_r    <- reactive(isTRUE(input$mp_hist_mapbiomas))
+  mapbiomas_class_r <- reactive(input$mp_mapbiomas_class)
+
+  # Pre-select the closest matching class only at the MOMENT the switch is
+  # turned ON (per user request) — not a continuous binding, so picking a
+  # different Land Use Class afterward doesn't yank the user's own MapBiomas
+  # class choice back to the "default" one.
+  observeEvent(input$mp_hist_mapbiomas, {
+    req(isTRUE(input$mp_hist_mapbiomas))
+    default_cls <- unname(MAPBIOMAS_DEFAULT_MATCH[input$mp_class])
+    if (!is.na(default_cls)) updateSelectInput(session, "mp_mapbiomas_class", selected = default_cls)
+  }, ignoreInit = TRUE)
+
+  output$mp_img_MAPBIOMAS <- renderUI({
+    req(mapbiomas_on_r(), active_r())
+    cls <- mapbiomas_class_r()
+    req(cls)
+    if (!(year_r() %in% mapbiomas_years_for_class(cls))) {
+      return(div(class = "aux-maps-soon",
+                 paste0("Mapbiomas C10 data isn't available for ", cls, " / ", year_r(), ".")))
+    }
+    if (isTRUE(input$mp_interactive)) {
+      leafletOutput("mp_map_MAPBIOMAS", height = MAP_H)
+    } else {
+      ensure_mapbiomas_maps_ready()
+      static_land_img(MAPBIOMAS_SCEN, cls, year_r())
+    }
+  })
+
+  output$mp_map_MAPBIOMAS <- renderLeaflet({
+    req(mapbiomas_on_r(), active_r(), isTRUE(input$mp_interactive))
+    cls <- mapbiomas_class_r()
+    req(cls)
+    cfg <- mapbiomas_class_cfg[[cls]]
+    make_land_leaflet_map(MAPBIOMAS_SCEN, cls, cfg$code, year_r(), cfg$palette, overlays_r())
+  })
+
+  outputOptions(output, "mp_img_MAPBIOMAS", suspendWhenHidden = FALSE)
+  outputOptions(output, "mp_map_MAPBIOMAS", suspendWhenHidden = FALSE)
+
+  output$mp_dl_MAPBIOMAS <- downloadHandler(
+    filename = function() paste0(MAPBIOMAS_SCEN, "_", gsub(" ", "_", mapbiomas_class_r()), "_", year_r(), ".png"),
+    content  = function(file) tryCatch(
+      generate_land_png(file, MAPBIOMAS_SCEN, mapbiomas_class_r(), year_r(),
+                        mapbiomas_class_cfg[[mapbiomas_class_r()]], overlays_r()),
+      error = function(e) message("mp_dl_MAPBIOMAS error: ", e$message)
     )
   )
 }
@@ -2039,7 +2298,7 @@ load_crop_area_raster <- function(folder, rainfed_code, irrigated_code, year) {
 IBGE_CROP_RDS <- "data/rds/ibgeCropAreaLand.rds"
 .ibge_crop_cache <- new.env(parent = emptyenv())
 
-load_ibge_crop_raster <- function() read_ibge_style_raster(IBGE_CROP_RDS, .ibge_crop_cache, IBGE_SCEN)
+load_ibge_crop_raster <- function() read_cell_csv_raster(IBGE_CROP_RDS, .ibge_crop_cache, IBGE_SCEN)
 
 ibge_crop_years <- function() {
   r <- load_ibge_crop_raster()
@@ -2059,6 +2318,42 @@ cm_ibge_extra <- list(list(
   )
 ))
 
+# Years available for one Crop Maps crop's MapBiomas layer — empty for the 3
+# crops with no MAPBIOMAS_CROP_MATCH entry (Maize/Beans/Cassava), reusing
+# mapbiomas_years_for_class() (same helper Land Use Maps' MapBiomas layer
+# uses) for the 3 that do have one.
+mapbiomas_crop_years <- function(crop_name) {
+  mb_class <- unname(MAPBIOMAS_CROP_MATCH[crop_name])
+  if (is.na(mb_class)) return(character(0))
+  mapbiomas_years_for_class(mb_class)
+}
+
+# Same idea as mapbiomas_years_json() (Land Use Maps), but keyed by Crop
+# Maps' own crop names — injected as window.MAPBIOMAS_CROP_YEARS.
+mapbiomas_crop_years_json <- function() {
+  pairs <- vapply(names(crop_map_cfg), function(cr) {
+    yrs <- mapbiomas_crop_years(cr)
+    sprintf('"%s":[%s]', gsub('"', '\\\\"', cr, fixed = TRUE),
+            paste0('"', yrs, '"', collapse = ","))
+  }, character(1))
+  paste0("{", paste(pairs, collapse = ","), "}")
+}
+
+# map_stage_ui()'s `extra` entry for the MapBiomas slot on Crop Maps — same
+# per-crop JS lookup pattern as mp_mapbiomas_extra (Land Use Maps), reading
+# window.MAPBIOMAS_CROP_YEARS instead of window.MAPBIOMAS_YEARS. For
+# Maize/Beans/Cassava, window.MAPBIOMAS_CROP_YEARS[crop] is an empty array
+# (not undefined) — still falsy-safe here since [].indexOf(...) is always
+# -1, so the button stays correctly hidden without needing a separate
+# "is this crop mapped at all" check in the condition.
+cm_mapbiomas_extra <- list(list(
+  sid = "MAPBIOMAS", switch_id = "cm_hist_mapbiomas",
+  dl_condition = paste0(
+    "window.MAPBIOMAS_CROP_YEARS[input.cm_crop] && ",
+    "window.MAPBIOMAS_CROP_YEARS[input.cm_crop].indexOf(input.cm_year) > -1"
+  )
+))
+
 # Dispatches to the IBGE crop raster when folder == IBGE_SCEN — the base crop
 # code (e.g. "soybean") is recovered from crop_map_cfg's rainfed code by
 # stripping the ".rainfed" suffix, since load_crop_area_raster_any() is only
@@ -2071,8 +2366,17 @@ load_crop_area_raster_any <- function(folder, crop_name, rainfed_code, irrigated
     if (is.null(r_ibge)) return(NULL)
     code <- sub("\\.rainfed$", "", rainfed_code)
     lyr  <- paste0("y", year, "..", code)
-    if (!lyr %in% names(r_ibge)) return(NULL)
+    if (!land_layer_available(r_ibge, lyr)) return(NULL)
     return(r_ibge[[lyr]])
+  }
+  if (identical(folder, MAPBIOMAS_SCEN)) {
+    mb_class <- unname(MAPBIOMAS_CROP_MATCH[crop_name])
+    if (is.na(mb_class)) return(NULL)
+    r_mb <- load_mapbiomas_raster()
+    if (is.null(r_mb)) return(NULL)
+    lyr <- paste0("y", year, "..", mb_class)
+    if (!land_layer_available(r_mb, lyr)) return(NULL)
+    return(r_mb[[lyr]])
   }
   load_crop_area_raster(folder, rainfed_code, irrigated_code, year)
 }
@@ -2153,6 +2457,31 @@ ensure_ibge_crop_maps_ready <- function() {
                    detail_labels = paste("IBGE", combos$crop, combos$year))
 }
 
+# MapBiomas-specific version — only the 3 crops with a MAPBIOMAS_CROP_MATCH
+# entry (Soybean/Rice/Sugarcane) x whichever years each of those actually
+# has (per land_layer_available()), same reasoning as
+# ensure_mapbiomas_maps_ready() (Land Use Maps) for why a blanket sweep over
+# all 6 crops x LAND_MAP_YEARS would hit the "always missing" trap for
+# Maize/Beans/Cassava.
+ensure_mapbiomas_crop_maps_ready <- function() {
+  r <- load_mapbiomas_raster()
+  if (is.null(r)) return(invisible(TRUE))
+  mapped_crops <- names(MAPBIOMAS_CROP_MATCH)
+  combos <- expand.grid(crop = mapped_crops, yr = LAND_MAP_YEARS, stringsAsFactors = FALSE)
+  avail  <- mapply(function(cr, yr)
+    land_layer_available(r, paste0("y", yr, "..", MAPBIOMAS_CROP_MATCH[[cr]])),
+    combos$crop, combos$yr)
+  combos <- combos[avail, ]
+  file_names <- paste0(MAPBIOMAS_SCEN, "_", combos$crop, "_Area_", combos$yr, ".png")
+  gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
+    cr <- combos$crop[i]; yr <- combos$yr[i]
+    function() generate_crop_png(file.path("maps", MAPBIOMAS_SCEN, "crop", file_names[i]),
+                                 MAPBIOMAS_SCEN, cr, yr, STATIC_MAP_OVERLAYS)
+  })
+  ensure_maps_ready(MAPBIOMAS_SCEN, "crop", file_names, gen_calls, "Mapbiomas C10 Crops",
+                   detail_labels = paste("Mapbiomas", combos$crop, combos$yr))
+}
+
 static_crop_img <- function(scen, crop_name, yr) {
   tags$img(src = file.path("maps", scen, "crop",
                            paste0(scen, "_", crop_name, "_Area_", yr, ".png")),
@@ -2203,7 +2532,10 @@ crop_maps_sidebar_ui <- function() {
                 choices  = names(crop_map_cfg),
                 selected = "Soybean"),
     conditionalPanel(condition = "input.cm_interactive", map_layer_switches_ui("cm")),
-    ibge_switch_ui("cm", "IBGE (Crops)")
+    hist_data_switches_ui("cm", list(
+      list(key = "ibge", label = "IBGE (Crops)"),
+      list(key = "mapbiomas", label = "Mapbiomas C10")
+    ))
   )
 }
 
@@ -2297,6 +2629,43 @@ make_crop_maps_server <- function(input, output, session) {
     content  = function(file) tryCatch(
       generate_crop_png(file, IBGE_SCEN, crop_r(), year_r(), overlays_r()),
       error = function(e) message("cm_dl_IBGE error: ", e$message)
+    )
+  )
+
+  # MapBiomas C10 historical layer (Soybean/Rice/Sugarcane only — see
+  # MAPBIOMAS_CROP_MATCH) — same "fixed layer, not a scenario" reasoning as
+  # the IBGE block above.
+  cm_mapbiomas_on_r <- reactive(isTRUE(input$cm_hist_mapbiomas))
+
+  output$cm_img_MAPBIOMAS <- renderUI({
+    req(cm_mapbiomas_on_r(), active_r())
+    cr <- crop_r()
+    req(cr)
+    if (!(year_r() %in% mapbiomas_crop_years(cr))) {
+      return(div(class = "aux-maps-soon",
+                 paste0("Mapbiomas C10 data isn't available for ", cr, " / ", year_r(), ".")))
+    }
+    if (isTRUE(input$cm_interactive)) {
+      leafletOutput("cm_map_MAPBIOMAS", height = MAP_H)
+    } else {
+      ensure_mapbiomas_crop_maps_ready()
+      static_crop_img(MAPBIOMAS_SCEN, cr, year_r())
+    }
+  })
+
+  output$cm_map_MAPBIOMAS <- renderLeaflet({
+    req(cm_mapbiomas_on_r(), active_r(), isTRUE(input$cm_interactive))
+    make_crop_leaflet_map(MAPBIOMAS_SCEN, crop_r(), year_r(), overlays_r())
+  })
+
+  outputOptions(output, "cm_img_MAPBIOMAS", suspendWhenHidden = FALSE)
+  outputOptions(output, "cm_map_MAPBIOMAS", suspendWhenHidden = FALSE)
+
+  output$cm_dl_MAPBIOMAS <- downloadHandler(
+    filename = function() paste0(MAPBIOMAS_SCEN, "_", crop_r(), "_Area_", year_r(), ".png"),
+    content  = function(file) tryCatch(
+      generate_crop_png(file, MAPBIOMAS_SCEN, crop_r(), year_r(), overlays_r()),
+      error = function(e) message("cm_dl_MAPBIOMAS error: ", e$message)
     )
   )
 }
@@ -2684,13 +3053,17 @@ ui <- page_navbar(
   nav_panel(HTML("&#x1F30D; Land Use Maps"), value = "mp",
     layout_sidebar(sidebar = sidebar(maps_sidebar_ui()),
                    tagList(map_year_timeline_ui("mp", selected = "1995"),
-                           map_stage_ui("mp", mz_scenarios, extra = mp_ibge_extra)))),
+                           tags$script(HTML(paste0("window.MAPBIOMAS_YEARS = ", mapbiomas_years_json(), ";"))),
+                           map_stage_ui("mp", mz_scenarios,
+                                        extra = c(mp_ibge_extra, mp_mapbiomas_extra))))),
 
 
   nav_panel(HTML("&#x1F331; Crop Maps"), value = "cm",
     layout_sidebar(sidebar = sidebar(crop_maps_sidebar_ui()),
                    tagList(map_year_timeline_ui("cm", selected = "1995"),
-                           map_stage_ui("cm", mz_crop_scenarios, extra = cm_ibge_extra)))),
+                           tags$script(HTML(paste0("window.MAPBIOMAS_CROP_YEARS = ", mapbiomas_crop_years_json(), ";"))),
+                           map_stage_ui("cm", mz_crop_scenarios,
+                                        extra = c(cm_ibge_extra, cm_mapbiomas_extra))))),
 
   nav_panel(HTML("&#x1FA93; Deforestation Maps"), value = "df",
     layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),
