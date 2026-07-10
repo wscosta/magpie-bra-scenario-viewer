@@ -41,7 +41,7 @@ available_scenarios <- sort(unique(df_magpie$folder))
 available_types     <- unique(df_magpie$type)   # ASCII, as stored in df_magpie
 
 tab_default_selected <- {
-  s <- intersect(c("BRA_capEmissions", "BRA_newMap"), available_scenarios)
+  s <- intersect(c("BRA_capEmissions", "BRA_default"), available_scenarios)
   if (length(s) > 0) s else available_scenarios[seq_len(min(2, length(available_scenarios)))]
 }
 
@@ -1116,7 +1116,7 @@ make_crops_server <- function(input, output, session) {
 # ── Maps infrastructure ───────────────────────────────────────────────────────
 # ext() order: xmin, xmax, ymin, ymax  |  fitBounds order: lng1, lat1, lng2, lat2
 BRAZIL_EXT    <- c(-74.5, -33.77, -34.73, 5.75)   # xmin, xmax, ymin, ymax
-LAND_BREAKS   <- c(0, 0.001, 5.92, 16.76, 37.33, 71.11, 130.38, 211.54, 260, 310)
+LAND_BREAKS   <- c(0, 0.001, 6, 17, 37, 71, 130, 212, 260, 310)   # rounded to whole numbers (except 0.001) per user request, was c(0, 0.001, 5.92, 16.76, 37.33, 71.11, 130.38, 211.54, 260, 310)
 LAND_MAP_YEARS <- as.character(seq(1995, 2050, 5))
 
 # Horizontal "timeline" selector — a radioButtons segmented button-group with
@@ -1207,6 +1207,74 @@ load_land_raster <- function(folder) {
   r_br
 }
 
+# IBGE historical cropland (see build_ibge_cropland.R): a magclass object
+# built with the SAME layer-naming shape as cell.land_0.5.mz ("y{year}..crop")
+# so generate_land_png()/make_land_leaflet_map() and their existing "layer not
+# found -> not available" fallback work for it completely unmodified — only
+# the raster *loader* needs to branch (load_land_raster_any()). Reuses
+# .land_cache (key "IBGE" never collides with a real scenario folder name).
+IBGE_LAND_RDS <- "data/rds/ibgeCroplandLand.rds"
+IBGE_SCEN     <- "IBGE"   # cache key / maps/ subfolder / display name
+
+# Years where the IBGE layer's displayed year isn't its true source year —
+# currently just 2025, relabelled from the source CSV's most recent year
+# (2024, see build_ibge_cropland.R) so the app can show an up-to-date
+# historical layer at 2025 instead of nothing. Flagged with an asterisk +
+# footnote on both the PNG title (generate_land_png) and the leaflet control
+# label (make_land_leaflet_map) so it's never silently presented as if it
+# were real 2025 data.
+IBGE_YEAR_SOURCE_NOTE <- c("2025" = "2024")
+
+# Shared by load_ibge_land_raster() (Cropland total, build_ibge_cropland.R)
+# and load_ibge_crop_raster() (Soybean/Maize/Sugarcane, build_ibge_crops.R) —
+# both read a *.rds built from a Brazil-cells-only CSV (not a global .mz), so
+# both hit the same envelope issue described below.
+read_ibge_style_raster <- function(rds_path, cache_env, cache_key) {
+  if (exists(cache_key, envir = cache_env)) return(get(cache_key, envir = cache_env))
+  if (!file.exists(rds_path)) return(NULL)
+  land <- readRDS(rds_path) * 1000   # Mha -> 1000 ha, same as load_land_raster()
+  r    <- as.SpatRaster(land)
+  terra::crs(r) <- "EPSG:4326"
+  ibge_ext <- terra::ext(BRAZIL_EXT[1], BRAZIL_EXT[2], BRAZIL_EXT[3], BRAZIL_EXT[4])
+  r_br <- terra::crop(r, ibge_ext)
+  # load_land_raster()'s source (.mz) is a GLOBAL raster cropped down to
+  # BRAZIL_EXT, so it always comes out at (at least) that size. This raster's
+  # own source is only the ~2901 Brazil cells, so as.SpatRaster() infers a
+  # tight natural bounding box from just those points — smaller than
+  # BRAZIL_EXT on every side (confirmed: north stops at y=5.0 vs 5.75, west
+  # at x=-74 vs -74.5, south at y=-34 vs -34.73). terra::crop() can only
+  # shrink, never grow, so cropping alone left this raster's plotting window
+  # tighter than the scenario maps' — the actual RR-tip cell's DATA was
+  # always present (confirmed via terra::extract at the northernmost BRA
+  # cells), but terra::plot()'s axis range follows the raster's own extent,
+  # so the country-border overlay (which reaches further than the data
+  # extent at RR's real ~5.27°N peak) was getting visually clipped at y=5.0.
+  # terra::extend() pads the raster out to the same BRAZIL_EXT window
+  # (NA-filled, no fake data) so the plotting envelope matches scenario maps
+  # exactly.
+  r_br <- terra::extend(r_br, ibge_ext)
+  brazil_vect <- tryCatch(terra::vect("data/shapefiles/brasil_wgs84.shp"), error = function(e) NULL)
+  if (!is.null(brazil_vect))
+    r_br <- terra::mask(r_br, brazil_vect)
+  assign(cache_key, r_br, envir = cache_env)
+  r_br
+}
+
+load_ibge_land_raster <- function() read_ibge_style_raster(IBGE_LAND_RDS, .land_cache, IBGE_SCEN)
+
+load_land_raster_any <- function(folder) {
+  if (identical(folder, IBGE_SCEN)) load_ibge_land_raster() else load_land_raster(folder)
+}
+
+# Years actually present in the IBGE raster — derived from the raster itself
+# (not hardcoded) so the static-<img> "not available" guard in make_maps_server
+# stays correct if build_ibge_cropland.R's year list ever changes.
+ibge_land_years <- function() {
+  r <- load_ibge_land_raster()
+  if (is.null(r)) return(character(0))
+  unique(sub("^y([0-9]+)\\.\\..*$", "\\1", names(r)))
+}
+
 MAP_OVERLAY_GROUPS        <- c("Country", "States", "Biomes", "Matopiba", "Legal Amazon")
 MAP_OVERLAY_GROUPS_DEFAULT <- c("States", "Biomes")
 
@@ -1237,6 +1305,39 @@ aux_maps_teaser_ui <- function() {
   )
 }
 
+# The first "auxiliary map" feature, Land Use Maps only (Deforestation
+# Maps/Crop Maps still show aux_maps_teaser_ui() above — no IBGE-equivalent
+# source for those yet). A single switch (not scenario_switches_ui() — this
+# isn't a scenario, it's one fixed historical layer) that shows/hides one more
+# map_stage_ui() grid slot, same interaction pattern as the Scenarios
+# switches. `scen-group` is added alongside `aux-maps-group` purely so the
+# existing delegated JS listener
+# ($(document).on('change', '.scen-group input[type=checkbox]', ...)) also
+# re-flows the grid when this switch is toggled, without touching the JS.
+# `label` defaults to the original Land Use Maps wording; Crop Maps passes
+# "IBGE (Crops)" instead since that switch covers Soybean/Maize/Sugarcane,
+# not a cropland total.
+ibge_switch_ui <- function(prefix, label = "IBGE (Cropland)") {
+  div(class = "aux-maps-group scen-group",
+      tags$label("Historical Data", class = "control-label"),
+      input_switch(paste0(prefix, "_hist_ibge"), label, value = FALSE))
+}
+
+# map_stage_ui()'s `extra` entry for the IBGE slot on the Land Use Maps tab —
+# `dl_condition` hides the download button (client-side, via conditionalPanel)
+# whenever the class/year combo has no IBGE data, matching the same
+# availability check make_maps_server's mp_img_IBGE renderUI already uses to
+# show its "not available" message instead of a map. A download button with
+# nothing behind it would just produce a broken/empty file, per user request
+# after seeing the "not available" years still had an active download button.
+mp_ibge_extra <- list(list(
+  sid = "IBGE", switch_id = "mp_hist_ibge",
+  dl_condition = sprintf(
+    "input.mp_class == 'Cropland' && [%s].indexOf(input.mp_year) > -1",
+    paste0("'", ibge_land_years(), "'", collapse = ",")
+  )
+))
+
 # Shared by all 3 map tabs — one "slot" per scenario that HAS a Scenarios
 # switch in that tab (`scenarios`, e.g. `mz_scenarios`/`mz_crop_scenarios`),
 # not just the currently-selected ones. Each slot holds a "frame"
@@ -1265,7 +1366,27 @@ aux_maps_teaser_ui <- function() {
 # markup would sit between .map-stage-row and .map-slot, breaking the CSS
 # Grid parent/child relationship the JS layout relies on — .map-slot has to
 # stay a *direct* child of .map-stage-row).
-map_stage_ui <- function(id, scenarios) {
+# `extra` (default none) adds non-scenario slots after the scenario ones —
+# e.g. the IBGE historical layer on the Land Use Maps tab — each described by
+# list(sid = <output id suffix>, switch_id = <controlling switch's element
+# id>, dl_condition = <optional JS condition string>). Slot markup is
+# identical either way; layoutMapGrid()/resizeMapFrames() in tags$head() need
+# no changes, since they already operate generically on any .map-slot with a
+# data-scen-input id, not just scenario ones.
+#
+# `dl_condition`, when given, wraps just the download button (not the whole
+# slot) in a conditionalPanel — this is fine even though wrapping .map-slot
+# itself in conditionalPanel is explicitly avoided above (that would break
+# the CSS Grid parent/child relationship layoutMapGrid() relies on): the
+# button lives inside .map-frame regardless, so an extra conditionalPanel
+# wrapper div around JUST the button doesn't touch that relationship, and
+# .map-frame's own position:relative still anchors the button's corner
+# positioning through the wrapper (position:absolute looks up the nearest
+# positioned ancestor, not just the immediate parent). Added for the IBGE
+# layer: a download button pointing at a class/year IBGE has no data for
+# would just produce a broken/empty download, so it's hidden client-side
+# instead of always shown.
+map_stage_ui <- function(id, scenarios, extra = list()) {
   div(class = "map-stage-row",
       lapply(scenarios, function(s) {
         sid <- make.names(s)
@@ -1273,6 +1394,14 @@ map_stage_ui <- function(id, scenarios) {
             div(class = "map-frame",
                 uiOutput(paste0(id, "_img_", sid)),
                 downloadButton(paste0(id, "_dl_", sid), "PNG", class = "btn-sm map-dl-btn")))
+      }),
+      lapply(extra, function(e) {
+        dl_btn <- downloadButton(paste0(id, "_dl_", e$sid), "PNG", class = "btn-sm map-dl-btn")
+        if (!is.null(e$dl_condition)) dl_btn <- conditionalPanel(condition = e$dl_condition, dl_btn)
+        div(class = "map-slot", `data-scen-input` = e$switch_id,
+            div(class = "map-frame",
+                uiOutput(paste0(id, "_img_", e$sid)),
+                dl_btn))
       })
   )
 }
@@ -1334,9 +1463,33 @@ ensure_maps_ready <- function(scen, out_subdir, file_names, gen_calls, label,
   invisible(TRUE)
 }
 
+# Builds the map title text — plain string always, matching every other map's
+# plain mtext() title. When `yr` is one of IBGE_YEAR_SOURCE_NOTE's
+# approximated years, appends a plain (not superscript — tried superscript
+# via a plotmath expression() first, but the raised "*" sat too high and
+# looked inconsistent with the rest of the app's plain titles) asterisk +
+# footnote — "Cropland | 2025* | IBGE (*2024 value)".
+map_title_text <- function(class_name, yr, scen) {
+  note_year <- if (identical(scen, IBGE_SCEN) && yr %in% names(IBGE_YEAR_SOURCE_NOTE))
+    IBGE_YEAR_SOURCE_NOTE[[yr]] else NA
+  if (is.na(note_year)) return(paste0(class_name, " | ", yr, " | ", scen))
+  paste0(class_name, " | ", yr, "* | ", scen, " (*", note_year, " value)")
+}
+
+# Same IBGE-year-approximation annotation as map_title_text(), for the
+# leaflet control label — returns the full "(year)"/"(year*) (*note value)"
+# segment, parens included.
+map_year_label_html <- function(folder, year) {
+  note_year <- if (identical(folder, IBGE_SCEN) && year %in% names(IBGE_YEAR_SOURCE_NOTE))
+    IBGE_YEAR_SOURCE_NOTE[[year]] else NA
+  if (is.na(note_year)) return(paste0("(", year, ")"))
+  paste0("(", year, "*) <span style='font-weight:normal;font-size:0.75em;'>(*",
+         note_year, " value)</span>")
+}
+
 # ── Static PNG generator (for download) ──────────────────────────────────────
 generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) {
-  r_full <- load_land_raster(scen)
+  r_full <- load_land_raster_any(scen)
   if (is.null(r_full)) return(invisible(NULL))
   layer_nm <- paste0("y", yr, "..", cfg$code)
   if (!layer_nm %in% names(r_full)) return(invisible(NULL))
@@ -1380,7 +1533,7 @@ generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) 
         }, error = function(e) NULL)
       }
     }
-    mtext(paste0(class_name, " | ", yr, " | ", scen),
+    mtext(map_title_text(class_name, yr, scen),
           side = 3, adj = 0.5, line = 1.8, cex = 0.85, font = 2)
   }, error = function(e) message("PNG error: ", e$message))
 }
@@ -1406,9 +1559,29 @@ static_land_img <- function(scen, cls, yr) {
            class = "static-map-img")
 }
 
+# IBGE-specific version of ensure_land_maps_ready() — only targets Cropland x
+# the years IBGE actually has (ibge_land_years()), not the full 6-class x
+# 12-year LAND_MAP_YEARS combo sweep. Reusing ensure_land_maps_ready(IBGE_SCEN)
+# as-is would mean the other 5 classes and out-of-range years are ALWAYS
+# "missing" (generate_land_png() silently writes nothing when the layer isn't
+# found), so ensure_maps_ready()'s withProgress() modal would re-trigger and
+# re-attempt those same ~66 no-op combos on every static-mode render.
+ensure_ibge_maps_ready <- function() {
+  yrs <- intersect(LAND_MAP_YEARS, ibge_land_years())
+  if (length(yrs) == 0) return(invisible(TRUE))
+  file_names <- paste0(IBGE_SCEN, "_Cropland_", yrs, ".png")
+  gen_calls <- lapply(seq_along(yrs), function(i) {
+    yr <- yrs[i]
+    function() generate_land_png(file.path("maps", IBGE_SCEN, "landUse", file_names[i]),
+                                 IBGE_SCEN, "Cropland", yr, land_class_cfg[["Cropland"]], STATIC_MAP_OVERLAYS)
+  })
+  ensure_maps_ready(IBGE_SCEN, "landUse", file_names, gen_calls, "IBGE Historical",
+                   detail_labels = paste("IBGE Cropland", yrs))
+}
+
 make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_name,
                                   visible_overlays = MAP_OVERLAY_GROUPS) {
-  r_full <- load_land_raster(folder)
+  r_full <- load_land_raster_any(folder)
   if (is.null(r_full)) {
     return(leaflet() %>% addTiles() %>%
              addControl(paste("No .mz file for", folder), position = "topright"))
@@ -1427,8 +1600,8 @@ make_land_leaflet_map <- function(folder, class_name, class_code, year, palette_
     addRasterImage(r_layer, colors = pal, opacity = 1.0, project = TRUE) %>%
     addLegend(pal = pal, values = LAND_BREAKS, title = "1000 ha",
               position = "bottomright", labFormat = labelFormat(digits = 0)) %>%
-    addControl(html = paste0("<b>", class_name, "<br>",
-                             folder, " (", year, ")</b>"), position = "topright")
+    addControl(html = paste0("<b>", class_name, "<br>", folder, " ",
+                             map_year_label_html(folder, year), "</b>"), position = "topright")
   if (!is.null(shp_country))
     m <- m %>% addPolylines(data = shp_country, color = "#333333", weight = 1.5, opacity = 1.0, group = "Country")
   if (!is.null(shp_states))
@@ -1456,7 +1629,7 @@ maps_sidebar_ui <- function() {
                 choices  = names(land_class_cfg),
                 selected = "Cropland"),
     conditionalPanel(condition = "input.mp_interactive", map_layer_switches_ui("mp")),
-    aux_maps_teaser_ui()
+    ibge_switch_ui("mp")
   )
 }
 
@@ -1543,6 +1716,51 @@ make_maps_server <- function(input, output, session) {
       )
     )
   })
+
+  # IBGE historical layer (see ibge_switch_ui(), map_stage_ui()'s `extra`
+  # slot, load_ibge_land_raster()) — a single fixed layer, not a scenario, so
+  # this is written directly instead of folded into the lapply(mz_scenarios)
+  # loop above. Deliberately NOT wired into TAB_SCENARIO_SETS/
+  # sync_shared_scenarios (see that section) — it's not a real scenario with a
+  # report.rds, and that sync machinery filters everything through
+  # available_scenarios, which would silently drop it.
+  ibge_on_r <- reactive(isTRUE(input$mp_hist_ibge))
+
+  output$mp_img_IBGE <- renderUI({
+    req(ibge_on_r(), active_r())
+    # Static mode has no automatic fallback for a class/year IBGE doesn't
+    # have (unlike the leaflet path below, which already degrades gracefully
+    # via make_land_leaflet_map()'s existing "layer not found" check) — an
+    # <img> pointing at a file that was never generated would just be broken.
+    if (input$mp_class != "Cropland" || !(year_r() %in% ibge_land_years())) {
+      return(div(class = "aux-maps-soon",
+                 paste0("IBGE historical data isn't available for ",
+                        input$mp_class, " / ", year_r(), ".")))
+    }
+    if (isTRUE(input$mp_interactive)) {
+      leafletOutput("mp_map_IBGE", height = MAP_H)
+    } else {
+      ensure_ibge_maps_ready()
+      static_land_img(IBGE_SCEN, input$mp_class, year_r())
+    }
+  })
+
+  output$mp_map_IBGE <- renderLeaflet({
+    req(ibge_on_r(), active_r(), isTRUE(input$mp_interactive))
+    cfg <- cfg_r()
+    make_land_leaflet_map(IBGE_SCEN, input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
+  })
+
+  outputOptions(output, "mp_img_IBGE", suspendWhenHidden = FALSE)
+  outputOptions(output, "mp_map_IBGE", suspendWhenHidden = FALSE)
+
+  output$mp_dl_IBGE <- downloadHandler(
+    filename = function() paste0("IBGE_", gsub(" ", "_", input$mp_class), "_", year_r(), ".png"),
+    content  = function(file) tryCatch(
+      generate_land_png(file, IBGE_SCEN, input$mp_class, year_r(), cfg_r(), overlays_r()),
+      error = function(e) message("mp_dl_IBGE error: ", e$message)
+    )
+  )
 }
 
 # ── Deforestation infrastructure ──────────────────────────────────────────────
@@ -1731,9 +1949,32 @@ make_defor_server <- function(input, output, session) {
 }
 
 # ── Crop Maps infrastructure ──────────────────────────────────────────────────
-# rainfed/irrigated codes come from crops_cfg (single source of truth)
-crop_map_cfg <- lapply(crops_cfg, function(cfg)
-  list(rainfed = cfg$rainfed, irrigated = cfg$irrigated, palette = "Reds"))
+# Map-only crop list — Soybean/Maize/Sugarcane's rainfed/irrigated codes used
+# to be derived from crops_cfg (which also drives the Crops CHART tab, via
+# area_df/prod_df/hist_source pointing at report.rds/histdatabrazil.csv
+# series), but Rice/Beans/Cassava were added map-only, per user request
+# ("área dos mapas" specifically) — crops_cfg would need area_df/prod_df
+# report series and historical data that don't exist for these 3, so
+# crop_map_cfg is now its own independent list instead of being lapply-derived
+# from crops_cfg. Order is deliberate (Rice, Beans, Cassava appended after
+# the original 3, in that order) — this list's order is what
+# crop_maps_sidebar_ui()'s Crop dropdown shows (`choices = names(crop_map_cfg)`).
+# Codes verified against cell.croparea_0.5_share.mz's actual layer names
+# (rice_pro/puls_pro/cassav_sp all present) and confirmed no single crop's
+# own cell values approach the 309,000 ha/cell cap (unlike Cropland's 5-class
+# sum) — see build_ibge_crops.R's cap-check comment for the equivalent IBGE
+# check. "Beans" = MAgPIE's puls_pro (pulses; dominated by feijão in Brazil),
+# "Cassava" = MAgPIE's cassav_sp (also includes sweet potato upstream, but
+# cassava dominates in Brazil) — closest available MAgPIE codes, not exact
+# 1:1 crop matches.
+crop_map_cfg <- list(
+  "Soybean"   = list(rainfed = "soybean.rainfed",  irrigated = "soybean.irrigated",  palette = "Reds"),
+  "Maize"     = list(rainfed = "maiz.rainfed",      irrigated = "maiz.irrigated",      palette = "Reds"),
+  "Sugarcane" = list(rainfed = "sugr_cane.rainfed", irrigated = "sugr_cane.irrigated", palette = "Reds"),
+  "Rice"      = list(rainfed = "rice_pro.rainfed",  irrigated = "rice_pro.irrigated",  palette = "Reds"),
+  "Beans"     = list(rainfed = "puls_pro.rainfed",  irrigated = "puls_pro.irrigated",  palette = "Reds"),
+  "Cassava"   = list(rainfed = "cassav_sp.rainfed", irrigated = "cassav_sp.irrigated", palette = "Reds")
+)
 
 mz_crop_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
   file.exists(file.path("output", s, "cell.land_0.5.mz")) &&
@@ -1777,9 +2018,59 @@ load_crop_area_raster <- function(folder, rainfed_code, irrigated_code, year) {
   (r_share[[lyr_rf]] + r_share[[lyr_irr]]) * r_cell_total
 }
 
+# IBGE historical crop-area layer (Soybean/Maize/Sugarcane), see
+# build_ibge_crops.R — same "y{year}..{code}" layer-naming trick as the
+# Cropland layer (see IBGE_LAND_RDS above), a magclass object built directly
+# from IBGE per-crop planted area (already in ha, already classified into
+# MAgPIE crop codes upstream — see mapping_crops_total.csv in the source
+# project), so no share x land-total combination is needed here the way
+# load_crop_area_raster() needs for scenario data. Unlike the Cropland
+# layer, ALL 3 selectable crops have IBGE data (no "wrong class" case), so
+# only a year-availability guard is needed downstream, not a class one.
+IBGE_CROP_RDS <- "data/rds/ibgeCropAreaLand.rds"
+.ibge_crop_cache <- new.env(parent = emptyenv())
+
+load_ibge_crop_raster <- function() read_ibge_style_raster(IBGE_CROP_RDS, .ibge_crop_cache, IBGE_SCEN)
+
+ibge_crop_years <- function() {
+  r <- load_ibge_crop_raster()
+  if (is.null(r)) return(character(0))
+  unique(sub("^y([0-9]+)\\.\\..*$", "\\1", names(r)))
+}
+
+# map_stage_ui()'s `extra` entry for the IBGE slot on the Crop Maps tab — see
+# mp_ibge_extra's comment above for the general pattern. No class/crop check
+# needed in the condition here (unlike mp_ibge_extra's "input.mp_class ==
+# 'Cropland'"), since all 3 selectable crops have IBGE data.
+cm_ibge_extra <- list(list(
+  sid = "IBGE", switch_id = "cm_hist_ibge",
+  dl_condition = sprintf(
+    "[%s].indexOf(input.cm_year) > -1",
+    paste0("'", ibge_crop_years(), "'", collapse = ",")
+  )
+))
+
+# Dispatches to the IBGE crop raster when folder == IBGE_SCEN — the base crop
+# code (e.g. "soybean") is recovered from crop_map_cfg's rainfed code by
+# stripping the ".rainfed" suffix, since load_crop_area_raster_any() is only
+# ever called with a real crop_name (its callers already have crop_map_cfg
+# looked up), unlike load_land_raster_any() which is generic across all 6
+# land classes.
+load_crop_area_raster_any <- function(folder, crop_name, rainfed_code, irrigated_code, year) {
+  if (identical(folder, IBGE_SCEN)) {
+    r_ibge <- load_ibge_crop_raster()
+    if (is.null(r_ibge)) return(NULL)
+    code <- sub("\\.rainfed$", "", rainfed_code)
+    lyr  <- paste0("y", year, "..", code)
+    if (!lyr %in% names(r_ibge)) return(NULL)
+    return(r_ibge[[lyr]])
+  }
+  load_crop_area_raster(folder, rainfed_code, irrigated_code, year)
+}
+
 generate_crop_png <- function(file, scen, crop_name, year, active_overlays) {
   cfg    <- crop_map_cfg[[crop_name]]
-  r_area <- load_crop_area_raster(scen, cfg$rainfed, cfg$irrigated, year)
+  r_area <- load_crop_area_raster_any(scen, crop_name, cfg$rainfed, cfg$irrigated, year)
   if (is.null(r_area)) return(invisible(NULL))
 
   n_col <- length(LAND_BREAKS) - 1
@@ -1815,7 +2106,7 @@ generate_crop_png <- function(file, scen, crop_name, year, active_overlays) {
                lwd = ov_style[[nm]]$lwd, lty = ov_style[[nm]]$lty)
         }, error = function(e) NULL)
     }
-    mtext(paste0(crop_name, " Area | ", year, " | ", scen),
+    mtext(map_title_text(paste0(crop_name, " Area"), year, scen),
           side = 3, adj = 0.5, line = 1.8, cex = 0.85, font = 2)
   }, error = function(e) message("PNG error: ", e$message))
 }
@@ -1834,6 +2125,25 @@ ensure_crop_maps_ready <- function(scen) {
                    detail_labels = paste(combos$crop, combos$year))
 }
 
+# IBGE-specific version of ensure_crop_maps_ready() — mirrors
+# ensure_ibge_maps_ready()'s reasoning: only targets years IBGE actually has
+# (all 3 crops are always covered, unlike the Cropland layer's class
+# restriction), avoiding the "always missing, regenerates every render" trap
+# a full LAND_MAP_YEARS sweep would hit for out-of-range years.
+ensure_ibge_crop_maps_ready <- function() {
+  yrs <- intersect(LAND_MAP_YEARS, ibge_crop_years())
+  if (length(yrs) == 0) return(invisible(TRUE))
+  combos <- expand.grid(crop = names(crop_map_cfg), year = yrs, stringsAsFactors = FALSE)
+  file_names <- paste0(IBGE_SCEN, "_", combos$crop, "_Area_", combos$year, ".png")
+  gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
+    cr <- combos$crop[i]; yr <- combos$year[i]
+    function() generate_crop_png(file.path("maps", IBGE_SCEN, "crop", file_names[i]),
+                                 IBGE_SCEN, cr, yr, STATIC_MAP_OVERLAYS)
+  })
+  ensure_maps_ready(IBGE_SCEN, "crop", file_names, gen_calls, "IBGE Historical Crops",
+                   detail_labels = paste("IBGE", combos$crop, combos$year))
+}
+
 static_crop_img <- function(scen, crop_name, yr) {
   tags$img(src = file.path("maps", scen, "crop",
                            paste0(scen, "_", crop_name, "_Area_", yr, ".png")),
@@ -1843,7 +2153,7 @@ static_crop_img <- function(scen, crop_name, yr) {
 make_crop_leaflet_map <- function(folder, crop_name, year,
                                   visible_overlays = MAP_OVERLAY_GROUPS) {
   cfg    <- crop_map_cfg[[crop_name]]
-  r_area <- load_crop_area_raster(folder, cfg$rainfed, cfg$irrigated, year)
+  r_area <- load_crop_area_raster_any(folder, crop_name, cfg$rainfed, cfg$irrigated, year)
   if (is.null(r_area)) {
     return(leaflet() %>% addTiles() %>%
              addControl(paste("No data for", folder), position = "topright"))
@@ -1857,7 +2167,7 @@ make_crop_leaflet_map <- function(folder, crop_name, year,
     addLegend(pal = pal, values = LAND_BREAKS, title = "1000 ha",
               position = "bottomright", labFormat = labelFormat(digits = 0)) %>%
     addControl(html = paste0("<b>", crop_name, " Area<br>",
-                             folder, " (", year, ")</b>"), position = "topright")
+                             folder, " ", map_year_label_html(folder, year), "</b>"), position = "topright")
   if (!is.null(shp_country))
     m <- m %>% addPolylines(data = shp_country, color = "#333333", weight = 1.5, opacity = 1.0, group = "Country")
   if (!is.null(shp_states))
@@ -1884,7 +2194,7 @@ crop_maps_sidebar_ui <- function() {
                 choices  = names(crop_map_cfg),
                 selected = "Soybean"),
     conditionalPanel(condition = "input.cm_interactive", map_layer_switches_ui("cm")),
-    aux_maps_teaser_ui()
+    ibge_switch_ui("cm", "IBGE (Crops)")
   )
 }
 
@@ -1942,6 +2252,44 @@ make_crop_maps_server <- function(input, output, session) {
       )
     )
   })
+
+  # IBGE historical crop-area layer (see ibge_switch_ui(), map_stage_ui()'s
+  # `extra` slot, load_ibge_crop_raster()) — mirrors the IBGE block in
+  # make_maps_server, but with no class/crop guard (all 3 selectable crops
+  # have IBGE data), only a year guard. Deliberately not wired into
+  # TAB_SCENARIO_SETS/sync_shared_scenarios, same reasoning as the Land Use
+  # Maps IBGE switch.
+  cm_ibge_on_r <- reactive(isTRUE(input$cm_hist_ibge))
+
+  output$cm_img_IBGE <- renderUI({
+    req(cm_ibge_on_r(), active_r())
+    if (!(year_r() %in% ibge_crop_years())) {
+      return(div(class = "aux-maps-soon",
+                 paste0("IBGE historical data isn't available for ", year_r(), ".")))
+    }
+    if (isTRUE(input$cm_interactive)) {
+      leafletOutput("cm_map_IBGE", height = MAP_H)
+    } else {
+      ensure_ibge_crop_maps_ready()
+      static_crop_img(IBGE_SCEN, crop_r(), year_r())
+    }
+  })
+
+  output$cm_map_IBGE <- renderLeaflet({
+    req(cm_ibge_on_r(), active_r(), isTRUE(input$cm_interactive))
+    make_crop_leaflet_map(IBGE_SCEN, crop_r(), year_r(), overlays_r())
+  })
+
+  outputOptions(output, "cm_img_IBGE", suspendWhenHidden = FALSE)
+  outputOptions(output, "cm_map_IBGE", suspendWhenHidden = FALSE)
+
+  output$cm_dl_IBGE <- downloadHandler(
+    filename = function() paste0("IBGE_", crop_r(), "_Area_", year_r(), ".png"),
+    content  = function(file) tryCatch(
+      generate_crop_png(file, IBGE_SCEN, crop_r(), year_r(), overlays_r()),
+      error = function(e) message("cm_dl_IBGE error: ", e$message)
+    )
+  )
 }
 
 # ── Serve images ──────────────────────────────────────────────────────────────
@@ -2326,11 +2674,14 @@ ui <- page_navbar(
 
   nav_panel(HTML("&#x1F30D; Land Use Maps"), value = "mp",
     layout_sidebar(sidebar = sidebar(maps_sidebar_ui()),
-                   tagList(map_year_timeline_ui("mp", selected = "1995"), map_stage_ui("mp", mz_scenarios)))),
+                   tagList(map_year_timeline_ui("mp", selected = "1995"),
+                           map_stage_ui("mp", mz_scenarios, extra = mp_ibge_extra)))),
+
 
   nav_panel(HTML("&#x1F331; Crop Maps"), value = "cm",
     layout_sidebar(sidebar = sidebar(crop_maps_sidebar_ui()),
-                   tagList(map_year_timeline_ui("cm", selected = "1995"), map_stage_ui("cm", mz_crop_scenarios)))),
+                   tagList(map_year_timeline_ui("cm", selected = "1995"),
+                           map_stage_ui("cm", mz_crop_scenarios, extra = cm_ibge_extra)))),
 
   nav_panel(HTML("&#x1FA93; Deforestation Maps"), value = "df",
     layout_sidebar(sidebar = sidebar(defor_sidebar_ui()),

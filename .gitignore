@@ -2,7 +2,8 @@ output/*/
 !output/BRA_default/
 !output/BRA_newMap/
 !output/BRA_capEmissions/
-maps/
+maps/*
+!maps/IBGE/
 data/processed/
 logs/
 .Rhistory
@@ -14,4 +15,6 @@ build_state_mapping.R
 build_state_map_png.R
 build_biome_mapping.R
 build_biome_map_png.R
+build_ibge_cropland.R
+build_ibge_crops.R
 *.tmp.*
