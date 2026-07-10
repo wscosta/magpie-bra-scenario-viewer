@@ -1325,15 +1325,16 @@ ibge_switch_ui <- function(prefix, label = "IBGE (Cropland)") {
 
 # map_stage_ui()'s `extra` entry for the IBGE slot on the Land Use Maps tab —
 # `dl_condition` hides the download button (client-side, via conditionalPanel)
-# whenever the class/year combo has no IBGE data, matching the same
-# availability check make_maps_server's mp_img_IBGE renderUI already uses to
-# show its "not available" message instead of a map. A download button with
-# nothing behind it would just produce a broken/empty file, per user request
-# after seeing the "not available" years still had an active download button.
+# whenever the year has no IBGE data, matching the same availability check
+# mp_img_IBGE's renderUI uses to show its "not available" message instead of
+# a map. A download button with nothing behind it would just produce a
+# broken/empty file. No class check (any more) — the tile always shows/
+# downloads Cropland regardless of the selected Land Use Class, per user
+# request (see the comment on mp_img_IBGE in make_maps_server).
 mp_ibge_extra <- list(list(
   sid = "IBGE", switch_id = "mp_hist_ibge",
   dl_condition = sprintf(
-    "input.mp_class == 'Cropland' && [%s].indexOf(input.mp_year) > -1",
+    "[%s].indexOf(input.mp_year) > -1",
     paste0("'", ibge_land_years(), "'", collapse = ",")
   )
 ))
@@ -1726,38 +1727,46 @@ make_maps_server <- function(input, output, session) {
   # available_scenarios, which would silently drop it.
   ibge_on_r <- reactive(isTRUE(input$mp_hist_ibge))
 
+  # IBGE only ever has Cropland data — rather than blocking on
+  # input$mp_class != "Cropland" (the original behavior), this tile always
+  # shows the Cropland map regardless of the selected Land Use Class, so
+  # switching class elsewhere never hides it unnecessarily. Only the YEAR
+  # still gates availability (IBGE has no data past 2025). Per user request:
+  # "se a pessoa escolher outra classe... deixe o mapa de cropland do IBGE
+  # para aquele ano, em vez da mensagem de não disponível" — the "not
+  # available" message is now reserved for years IBGE genuinely has no data
+  # for (2030 onward), not for a class mismatch.
   output$mp_img_IBGE <- renderUI({
     req(ibge_on_r(), active_r())
-    # Static mode has no automatic fallback for a class/year IBGE doesn't
-    # have (unlike the leaflet path below, which already degrades gracefully
-    # via make_land_leaflet_map()'s existing "layer not found" check) — an
-    # <img> pointing at a file that was never generated would just be broken.
-    if (input$mp_class != "Cropland" || !(year_r() %in% ibge_land_years())) {
+    # Static mode has no automatic fallback for a year IBGE doesn't have
+    # (unlike the leaflet path below, which already degrades gracefully via
+    # make_land_leaflet_map()'s existing "layer not found" check) — an <img>
+    # pointing at a file that was never generated would just be broken.
+    if (!(year_r() %in% ibge_land_years())) {
       return(div(class = "aux-maps-soon",
-                 paste0("IBGE historical data isn't available for ",
-                        input$mp_class, " / ", year_r(), ".")))
+                 paste0("IBGE historical data isn't available for ", year_r(), ".")))
     }
     if (isTRUE(input$mp_interactive)) {
       leafletOutput("mp_map_IBGE", height = MAP_H)
     } else {
       ensure_ibge_maps_ready()
-      static_land_img(IBGE_SCEN, input$mp_class, year_r())
+      static_land_img(IBGE_SCEN, "Cropland", year_r())
     }
   })
 
   output$mp_map_IBGE <- renderLeaflet({
     req(ibge_on_r(), active_r(), isTRUE(input$mp_interactive))
-    cfg <- cfg_r()
-    make_land_leaflet_map(IBGE_SCEN, input$mp_class, cfg$code, year_r(), cfg$palette, overlays_r())
+    cfg <- land_class_cfg[["Cropland"]]
+    make_land_leaflet_map(IBGE_SCEN, "Cropland", cfg$code, year_r(), cfg$palette, overlays_r())
   })
 
   outputOptions(output, "mp_img_IBGE", suspendWhenHidden = FALSE)
   outputOptions(output, "mp_map_IBGE", suspendWhenHidden = FALSE)
 
   output$mp_dl_IBGE <- downloadHandler(
-    filename = function() paste0("IBGE_", gsub(" ", "_", input$mp_class), "_", year_r(), ".png"),
+    filename = function() paste0("IBGE_Cropland_", year_r(), ".png"),
     content  = function(file) tryCatch(
-      generate_land_png(file, IBGE_SCEN, input$mp_class, year_r(), cfg_r(), overlays_r()),
+      generate_land_png(file, IBGE_SCEN, "Cropland", year_r(), land_class_cfg[["Cropland"]], overlays_r()),
       error = function(e) message("mp_dl_IBGE error: ", e$message)
     )
   )

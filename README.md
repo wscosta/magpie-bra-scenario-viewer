@@ -39,7 +39,7 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 - Pick the year (or, on **Deforestation Maps**, the period) from a timeline above the map — ◀ ▶ arrows + a row of buttons — instead of a sidebar dropdown
 - Toggle map **Layers** on/off with sliding switches (Interactive mode only): Country border, States, Biomes, Matopiba region, Legal Amazon
 - Each map has its own small **Download PNG** button pinned to its bottom-left corner — no need to dig through the sidebar
-- **Historical Data** switch — an extra tile alongside the scenario maps showing IBGE's own historical data: a Cropland total on Land Use Maps, and Soybean/Maize/Sugarcane/Rice/Beans/Cassava area on Crop Maps. Works the same way as a scenario tile (Interactive or static, its own Download PNG button). IBGE's most recent year (2024) is shown at the 2025 slot on the year timeline, marked with an asterisk and a footnote since it isn't literally 2025 data
+- **Historical Data** switch — an extra tile alongside the scenario maps showing IBGE's own historical data: a Cropland total on Land Use Maps, and Soybean/Maize/Sugarcane/Rice/Beans/Cassava area on Crop Maps. Works the same way as a scenario tile (Interactive or static, its own Download PNG button). IBGE's most recent year (2024) is shown at the 2025 slot on the year timeline, marked with an asterisk and a footnote since it isn't literally 2025 data. On **Land Use Maps**, IBGE only ever has Cropland data, so this tile always shows the Cropland map regardless of which Land Use Class is selected elsewhere in the sidebar — it only goes to "not available" for years past 2025, never for picking a different class
 
 ---
 
