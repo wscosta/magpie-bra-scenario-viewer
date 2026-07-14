@@ -182,6 +182,9 @@ crops_cfg <- list(
 )
 
 livestock_map <- list(
+  # report.rds reports Ruminant meat production in dry matter (Mt DM/yr); FAOSTAT
+  # historical is in fresh/product weight. scale = 1/(1-moisture) converts DM -> fresh
+  # weight assuming 50% moisture, same formula as crops_cfg's per-crop `moisture` field.
   "Ruminant Meat" = list(df_type = "Ruminant Meat", hist_type = "Ruminant Meat", hist_source = "FAOSTAT", has_hist = TRUE, y_label = "Production (Mt)", scale = 1/(1-0.5))
 )
 
