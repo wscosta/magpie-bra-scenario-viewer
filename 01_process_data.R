@@ -76,6 +76,32 @@ luc_var_map <- setNames(paste0("LUC|", luc_pairs$from, "|", luc_pairs$to),
 
 mif_var_map <- c(mif_var_map, luc_var_map)
 
+# ── Land Use Change tab: cumulative net change per class (Stacked Bar) ───────
+# `Resources|Land Cover Change|...` is a DIFFERENT report.rds family from
+# `Resources|Land Transitions` above — its unit is "million ha wrt 1995",
+# i.e. each period's value is already the cumulative stock change SINCE 1995
+# (not a 5-year flow rate) — verified: the value at period 2000 for Primary
+# Forest (-1.890973) exactly equals stock(2000) - stock(1995) from
+# `Resources|Land Cover|...|Primary Forest`. So no period-summing/×5 is
+# needed here (unlike LUC_CLASSES/Land Transitions above) — 02_shiny_app.R
+# just reads these values directly per period. 1995 itself is always 0 for
+# every class (it's the baseline), which is why the Stacked Bar chart starts
+# at 2000, not 1995. Stored as type = "LUC_NET|{class}" (parallel naming to
+# "LUC|{from}|{to}" above, but for a single-class net-change series instead
+# of a from/to pair).
+luc_net_change_var <- function(class) {
+  if (class %in% c("Primary Forest", "Secondary Forest")) {
+    paste0("Resources|Land Cover Change|Forest|Natural Forest|+|", class)
+  } else if (class == "Planted Forest") {
+    "Resources|Land Cover Change|Forest|+|Planted Forest"
+  } else {
+    paste0("Resources|Land Cover Change|+|", class)
+  }
+}
+luc_net_change_map <- setNames(paste0("LUC_NET|", LUC_CLASSES),
+                               sapply(LUC_CLASSES, luc_net_change_var))
+mif_var_map <- c(mif_var_map, luc_net_change_map)
+
 # ── Scan output/ for scenarios ────────────────────────────────────────────────
 folders <- list.dirs(output_dir, recursive = FALSE, full.names = FALSE)
 folders <- folders[file.exists(file.path(output_dir, folders, "report.rds"))]

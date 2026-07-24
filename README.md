@@ -9,7 +9,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | Tab | What you'll find |
 |-----|-----------------|
 | 🏞️ **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG). Switch **Region** to break any class down by Brazil's 6 biomes |
-| 🔄 **Land Use Change** | Chord or Sankey diagram of land-cover conversions between two years you pick (1995-2050) — where each class's area ended up, and how much stayed the same — one diagram per selected scenario, side by side |
+| 🔄 **Land Use Change** | Chord, Sankey or Stacked Bar view of land-cover conversions — where each class's area ended up between two years you pick, how much stayed the same, or a period-by-period breakdown of net change per class — one diagram per selected scenario, side by side |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production over time |
@@ -31,12 +31,11 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 - Check **"Same scale (0-MAX)"** (appears next to "Start y-axis at zero" in Biomes mode) to instead force all 6 charts onto one shared 0-to-max range, for directly comparing magnitudes across biomes. The two switches are mutually exclusive — turning one on turns the other off, though both can be off
 
 ### 🔄 Land Use Change
-- One diagram per selected scenario (side by side) — **Chord** (default) or **Sankey**, picked via the same icon-dropdown style as the Chart type picker (top of the sidebar)
-- **Period** slider in the sidebar picks the start/end years (1995-2050, 5-year steps) — defaults to 2020→2050
-- Sankey shows the start year's classes on the left flowing into the end year's classes on the right; Chord shows the same flows arranged in a circle
-- Flow colour = the class the land started in; node/arc width = that class's total area
-- Includes "stayed as X" flows, not just conversions — so each diagram's totals always match the class's full start/end-year stock
-- Class order: Primary Forest, Cropland, Pastures and Rangelands, Secondary Forest, Other Land, Urban Area, Planted Forest for Sankey; Chord keeps Planted Forest next to Primary Forest instead (its circular layout put it next to Urban Area otherwise, and both are small slices whose labels crowded each other)
+- One diagram per selected scenario (side by side) — **Chord** (default), **Sankey** or **Stacked Bar**, picked via the same icon-dropdown style as the Chart type picker
+- **Period** slider in the sidebar picks the start/end years for Chord/Sankey (1995-2050, 5-year steps, defaults to 2020→2050) — hidden for Stacked Bar, which always shows the full 2000-2050 trajectory instead
+- Sankey shows the start year's classes on the left flowing into the end year's classes on the right; Chord shows the same flows arranged in a circle; both include "stayed as X" flows, not just conversions, so totals always match the class's full start/end-year stock
+- **Stacked Bar** shows, for each 5-year period, how much each class changed compared to the *previous* period (not cumulative since 1995) — positive bars above the zero line, negative below, with a bold dotted zero line for an easy read. The class legend is shown once above the whole grid instead of repeating on every scenario's chart, and every scenario's y-axis shares the same scale (the one with the largest combined change sets it for everyone) so magnitudes are directly comparable
+- Class order: Primary Forest, Cropland, Pastures and Rangelands, Secondary Forest, Other Land, Urban Area, Planted Forest for Sankey; Chord and Stacked Bar each move Planted Forest elsewhere in that order (next to Primary Forest for Chord, after Pastures and Rangelands for Stacked Bar) to avoid crowding small classes together
 
 ### 🌾 Crops — Region breakdown
 - Same **Region** control as Land Use, but only available for the **Area** indicator (Production and Yield have no cell-level data to break down by biome)

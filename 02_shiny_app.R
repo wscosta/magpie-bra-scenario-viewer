@@ -1001,6 +1001,15 @@ LUC_CHORD_CLASSES <- c("Primary Forest", "Planted Forest", "Cropland",
                        "Pastures and Rangelands", "Secondary Forest",
                        "Other Land", "Urban Area")
 
+# Stacked Bar-only order — same 7 classes again, Planted Forest moved right
+# after Pastures and Rangelands per user request (about the shared legend
+# specifically, but kept in sync with the bars' own stacking order too —
+# showing them in a different order from the legend they're read against
+# would be confusing). Doesn't affect Sankey (LUC_CLASSES) or Chord
+# (LUC_CHORD_CLASSES) — each diagram keeps its own order.
+LUC_BAR_CLASSES <- c("Primary Forest", "Cropland", "Pastures and Rangelands",
+                     "Planted Forest", "Secondary Forest", "Other Land", "Urban Area")
+
 # One representative colour per class (unlike land_class_cfg's map colour
 # *palettes*, a Sankey needs a single hex per class since all 7 appear on the
 # same diagram at once). Cropland/Pastures tuned per user request (egg-yolk
@@ -1017,14 +1026,17 @@ LUC_CLASS_COLORS <- c(
   "Urban Area"              = "#757575"
 )
 
-# Diagram-type picker (Sankey / Chord) — reuses chart_type_ui()'s icon
-# dropdown widget (see that function's comment) with a different input
-# suffix ("_diagram" instead of "_chart") so it doesn't collide with the
-# Line/Bar/Area chart-type picker used elsewhere in the app; this tab has no
-# such picker of its own otherwise.
-LUC_DIAGRAM_CHOICES <- c("Chord", "Sankey")
-LUC_DIAGRAM_ICONS   <- c("Sankey" = "water", "Chord" = "circle-nodes")
-LUC_DIAGRAM_LABELS  <- c("Sankey" = "Sankey", "Chord" = "Chord")
+# Diagram-type picker (Chord / Sankey / Stacked Bar) — reuses
+# chart_type_ui()'s icon dropdown widget (see that function's comment) with
+# a different input suffix ("_diagram" instead of "_chart") so it doesn't
+# collide with the Line/Bar/Area chart-type picker used elsewhere in the
+# app; this tab has no such picker of its own otherwise. Stacked Bar is a
+# fundamentally different scope from the other two (full 2000-2050
+# trajectory, not a single user-picked start/end window) — see
+# make_luc_stackedbar and the Period slider's conditionalPanel below.
+LUC_DIAGRAM_CHOICES <- c("Chord", "Sankey", "Stacked Bar")
+LUC_DIAGRAM_ICONS   <- c("Sankey" = "water", "Chord" = "circle-nodes", "Stacked Bar" = "chart-column")
+LUC_DIAGRAM_LABELS  <- c("Sankey" = "Sankey", "Chord" = "Chord", "Stacked Bar" = "Stacked Bar")
 
 # Land Use Change's own stock lookup: which df_magpie `type` holds each
 # class's Resources|Land Cover stock (Mha at a single year, not a flow).
@@ -1208,22 +1220,155 @@ make_luc_chord <- function(scen, classes = LUC_CHORD_CLASSES, start_year = 2020,
            tooltipUnit = " Mha", precision = 1, margin = 100)
 }
 
+# Fixed periods (2000-2050): unlike the Sankey/Chord's user-adjustable
+# start/end window, this always shows the full trajectory — no "window" to
+# pick. 1995 itself is always exactly 0 for every class in the underlying
+# `LUC_NET|{class}` series (report.rds's own cumulative-since-1995
+# baseline), hence the first *bar* is 2000 — but 1995 is still fetched (see
+# get_luc_net_change) as the reference point that bar's own diff is against.
+LUC_NET_CHANGE_PERIODS <- seq(2000, 2050, by = 5)
+
+# `LUC_NET|{class}` (01_process_data.R) is cumulative change *since 1995*,
+# not a period-over-period delta — get_luc_net_change() converts it to the
+# latter (each period's value = change vs. the PREVIOUS period, not vs.
+# 1995) via a simple diff() of the cumulative series, per user request: the
+# cumulative framing made every later bar dominated by decades of
+# accumulated change instead of showing what happened *in that interval*.
+# `period_label` ("{prev} → {year}") is what the x-axis and hover actually
+# show — plain year numbers alone would misleadingly look like snapshots
+# rather than 5-year deltas.
+get_luc_net_change <- function(scen, classes = LUC_CLASSES, periods = LUC_NET_CHANGE_PERIODS) {
+  types <- paste0("LUC_NET|", classes)
+  sub <- df_magpie[df_magpie$folder == scen & df_magpie$type %in% types &
+                     df_magpie$year %in% c(1995, periods), ]
+  sub$class <- classes[match(sub$type, types)]
+
+  do.call(rbind, lapply(classes, function(cl) {
+    d <- sub[sub$class == cl, ]
+    d <- d[order(d$year), ]
+    data.frame(class = cl, year = d$year[-1],
+              period_label = paste0(d$year[-length(d$year)], " → ", d$year[-1]),
+              value_mha = diff(d$value), stringsAsFactors = FALSE)
+  }))
+}
+
+# Shared y-axis range across every currently-shown scenario's Stacked Bar,
+# always on (not an optional toggle, per user request — unlike the Land Use
+# tab's "Same scale (0-MAX)" biome switch, which the user explicitly wants
+# this to behave like otherwise): for each scenario/period, sum just the
+# POSITIVE-valued classes (the top of that bar's stack) and just the
+# NEGATIVE ones (the bottom); the overall max positive sum and min negative
+# sum across all folders/periods become one fixed [min, max] range applied
+# to every scenario's chart, so bar heights are directly comparable across
+# scenarios — the same "biggest one sets the scale for everyone" idea as
+# calc_biome_y_range_shared(), extended to a diverging (positive AND
+# negative) range instead of a plain [0, max].
+calc_luc_bar_y_range_shared <- function(folders, classes = LUC_BAR_CLASSES, periods = LUC_NET_CHANGE_PERIODS) {
+  stacks <- unlist(lapply(folders, function(s) {
+    df <- get_luc_net_change(s, classes, periods)
+    sapply(periods, function(yr) sum(df$value_mha[df$year == yr & df$value_mha > 0]))
+  }))
+  neg_stacks <- unlist(lapply(folders, function(s) {
+    df <- get_luc_net_change(s, classes, periods)
+    sapply(periods, function(yr) sum(df$value_mha[df$year == yr & df$value_mha < 0]))
+  }))
+  pos_max <- if (length(stacks) == 0) 1 else max(stacks, 0)
+  neg_min <- if (length(neg_stacks) == 0) 0 else min(neg_stacks, 0)
+  pad <- max(pos_max - neg_min, 1) * 0.05
+  c(neg_min - pad, pos_max + pad)
+}
+
+# Diverging stacked bar: one bar per 5-year period, one coloured segment per
+# class — barmode = "relative" stacks positive segments above zero and
+# negative ones below it (unlike plain "stack", which doesn't separate by
+# sign). Zero line drawn as a bold black dotted `shapes` line (not plotly's
+# default faint zeroline) per user request to make gains vs losses
+# unambiguous at a glance. The black rect matches the Land Use tab's own
+# chart styling (base_layout()) exactly, per user request — built by hand
+# here rather than calling base_layout() itself, since that helper assumes
+# a continuous 1995-x_max year axis and a precomputed y_range, neither of
+# which fits fixed 2000-2050 period-over-period bars.
+#
+# showlegend = FALSE — the per-class legend is shown ONCE, shared above the
+# whole grid of scenarios' bar charts (make_luc_class_legend_html(), called
+# from make_luc_server's renderUI), the same "one shared legend instead of
+# repeating it on every panel" idea make_scenario_legend_html() already uses
+# for the Land Use tab's Region = Biomes mini-charts.
+make_luc_stackedbar <- function(scen, classes = LUC_BAR_CLASSES, periods = LUC_NET_CHANGE_PERIODS,
+                                y_range = NULL) {
+  df <- get_luc_net_change(scen, classes, periods)
+
+  p <- plot_ly()
+  for (cl in classes) {
+    d <- df[df$class == cl, ]
+    p <- add_trace(p, data = d, x = ~year, y = ~value_mha, type = "bar", name = cl,
+                   marker = list(color = LUC_CLASS_COLORS[[cl]], line = list(color = "black", width = 1)),
+                   hovertemplate = paste0(cl, ": %{y:.2f} Mha<extra></extra>"))
+  }
+  p %>% layout(
+    barmode = "relative", showlegend = FALSE,
+    title  = list(text = paste0("<b>", scen, "</b>"), font = list(color = "black", size = 15)),
+    xaxis  = list(title = "", tickvals = periods,
+                  ticks = "outside", ticklen = 6, tickcolor = "white", gridcolor = "#CCCCCC"),
+    yaxis  = list(title = "Change vs. previous period (Mha)", tickformat = ".1f", range = y_range,
+                  ticks = "outside", ticklen = 6, tickcolor = "white", gridcolor = "#CCCCCC"),
+    shapes = list(
+      list(type = "line", xref = "paper", yref = "y", x0 = 0, x1 = 1, y0 = 0, y1 = 0,
+           line = list(color = "black", dash = "dot", width = 2)),
+      list(type = "rect", xref = "paper", yref = "paper", x0 = 0, x1 = 1, y0 = 0, y1 = 1,
+           line = list(color = "black", width = 1), fillcolor = "rgba(0,0,0,0)")
+    ),
+    margin = list(l = 70, r = 20, t = 50, b = 50),
+    plot_bgcolor = "white", paper_bgcolor = "white"
+  )
+}
+
+# Shared class-colour legend for the Stacked Bar diagram, shown once above
+# the whole grid — mirrors make_scenario_legend_html()'s exact markup
+# (that one keys off scenario_colors, this one off LUC_CLASS_COLORS), same
+# rationale: N identical per-chart legends repeated across every scenario's
+# panel is redundant when they'd all show the same 7 classes/colours.
+make_luc_class_legend_html <- function(classes = LUC_BAR_CLASSES) {
+  items <- lapply(classes, function(cl) {
+    col <- LUC_CLASS_COLORS[[cl]]
+    tags$span(
+      style = "display:inline-flex; align-items:center; gap:5px; margin:0 14px;",
+      tags$span(style = sprintf(
+        "display:inline-block; width:12px; height:12px; background:%s; border:1px solid black; border-radius:2px;",
+        col)),
+      tags$span(cl, style = "font-size:12px;")
+    )
+  })
+  div(style = paste("display:flex; justify-content:center; flex-wrap:wrap;",
+                    "padding:6px; border:1px solid black; border-radius:4px;",
+                    "background:white; margin-bottom:8px;"),
+      items)
+}
+
 luc_sidebar_ui <- function() {
   tagList(
     scenario_switches_ui("luc"),
-    # ticks = FALSE hides shiny's default dense tick ruler (one label per
-    # step, i.e. 1995,2000,2005,...,2050 — cluttered); the 3 spans below draw
-    # just 1995/2020/2050 instead, positioned by exact % along the 1995-2050
-    # range (2020 sits at (2020-1995)/(2050-1995) = 45.45%, not the visual
-    # midpoint). Dragging still snaps every 5 years (step = 5) and still
-    # shows the live value in a tooltip bubble while dragging — ticks only
-    # controls the static ruler, not that.
-    sliderInput("luc_years", "Period", min = 1995, max = 2050, step = 5,
-               value = c(2020, 2050), sep = "", ticks = FALSE),
-    div(style = "position:relative; height:14px; margin-top:-6px; font-size:11px; color:#666;",
-        span("1995", style = "position:absolute; left:0;"),
-        span("2020", style = "position:absolute; left:45.45%; transform:translateX(-50%);"),
-        span("2050", style = "position:absolute; right:0;")
+    # Hidden for Stacked Bar — that chart always shows the full 2000-2050
+    # trajectory (see make_luc_stackedbar), so a start/end window has no
+    # meaning there; showing a slider that silently does nothing would be
+    # confusing (same reasoning as the map tabs hiding Layers switches in
+    # static mode).
+    conditionalPanel(
+      condition = "input.luc_diagram != 'Stacked Bar'",
+      # ticks = FALSE hides shiny's default dense tick ruler (one label per
+      # step, i.e. 1995,2000,2005,...,2050 — cluttered); the 3 spans below
+      # draw just 1995/2020/2050 instead, positioned by exact % along the
+      # 1995-2050 range (2020 sits at (2020-1995)/(2050-1995) = 45.45%, not
+      # the visual midpoint). Dragging still snaps every 5 years (step = 5)
+      # and still shows the live value in a tooltip bubble while dragging —
+      # ticks only controls the static ruler, not that.
+      sliderInput("luc_years", "Period", min = 1995, max = 2050, step = 5,
+                 value = c(2020, 2050), sep = "", ticks = FALSE),
+      div(style = "position:relative; height:14px; margin-top:-6px; font-size:11px; color:#666;",
+          span("1995", style = "position:absolute; left:0;"),
+          span("2020", style = "position:absolute; left:45.45%; transform:translateX(-50%);"),
+          span("2050", style = "position:absolute; right:0;")
+      )
     ),
     chart_type_ui("luc", input_suffix = "_diagram", choices = LUC_DIAGRAM_CHOICES,
                   icons = LUC_DIAGRAM_ICONS, labels = LUC_DIAGRAM_LABELS,
@@ -1243,6 +1388,16 @@ luc_sidebar_ui <- function() {
 # *currently selected* ones ever get a placeholder in the DOM to bind to.
 make_luc_server <- function(input, output, session) {
   folders_r <- reactive(get_selected_scenarios_r(input, "luc"))
+
+  # Shared across every luc_bar_* render below (a plain reactive is memoized
+  # per reactive flush, so N visible scenarios' bar charts all reuse this
+  # one computation instead of recomputing the same cross-scenario scan N
+  # times) — see calc_luc_bar_y_range_shared's own comment for what this
+  # range represents and why it's always applied (not an optional switch).
+  bar_y_range_r <- reactive({
+    req(length(folders_r()) > 0)
+    calc_luc_bar_y_range_shared(folders_r())
+  })
 
   # renderUI itself decides plotlyOutput vs chorddiagOutput per scenario slot
   # based on input$luc_diagram — chorddiag has no title of its own (unlike
@@ -1266,22 +1421,31 @@ make_luc_server <- function(input, output, session) {
     # (fewer scenarios -> wider columns -> a bigger height cap makes sense) —
     # not a live measurement like the map grid's JS, but simple and correct
     # in the common case, and it's recomputed by this same renderUI every
-    # time the scenario count (and so column width) changes.
-    chord_h <- if (ncol == 1) "760px" else if (ncol == 2) "620px" else "480px"
+    # time the scenario count (and so column width) changes. Also used for
+    # Stacked Bar's plotlyOutput (renamed from chord_h since it's no longer
+    # chord-only) — Stacked Bar had a flat 420px height regardless of
+    # column width, and toggling scenarios occasionally left one panel's
+    # chart overlapping its neighbour; giving it the same tiered sizing
+    # Chord already relies on (which never showed that problem) fixes it.
+    panel_h <- if (ncol == 1) "760px" else if (ncol == 2) "620px" else "480px"
 
-    fluidRow(lapply(scens, function(s) {
+    grid <- fluidRow(lapply(scens, function(s) {
       sid <- make.names(s)
       widget <- if (diagram == "Chord") {
         tagList(
           div(luc_title_text(s, yrs[1], yrs[2]),
               style = "font-weight:bold; color:black; font-size:15px; text-align:center; margin-bottom:4px;"),
-          chorddiagOutput(paste0("luc_chord_", sid), width = "100%", height = chord_h)
+          chorddiagOutput(paste0("luc_chord_", sid), width = "100%", height = panel_h)
         )
+      } else if (diagram == "Stacked Bar") {
+        plotlyOutput(paste0("luc_bar_", sid), width = "100%", height = panel_h)
       } else {
         plotlyOutput(paste0("luc_plot_", sid), height = "420px")
       }
       column(width = w, div(class = "luc-frame", style = "flex-direction:column;", widget))
     }))
+
+    if (diagram == "Stacked Bar") tagList(make_luc_class_legend_html(), grid) else grid
   })
 
   for (s in available_scenarios) {
@@ -1298,6 +1462,13 @@ make_luc_server <- function(input, output, session) {
       output[[paste0("luc_chord_", sid)]] <- renderChorddiag({
         req(on_r(), input$luc_years)
         make_luc_chord(scen, start_year = input$luc_years[1], end_year = input$luc_years[2])
+      })
+
+      # No input$luc_years dependency — Stacked Bar always shows the full
+      # fixed 2000-2050 trajectory (see make_luc_stackedbar/LUC_NET_CHANGE_PERIODS).
+      output[[paste0("luc_bar_", sid)]] <- renderPlotly({
+        req(on_r())
+        make_luc_stackedbar(scen, y_range = bar_y_range_r())
       })
     })
   }
