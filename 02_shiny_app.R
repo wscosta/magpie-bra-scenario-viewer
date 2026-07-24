@@ -7,6 +7,7 @@ suppressPackageStartupMessages(library(terra))
 suppressPackageStartupMessages(library(leaflet))
 suppressPackageStartupMessages(library(leafem))
 suppressPackageStartupMessages(library(sf))
+suppressPackageStartupMessages(library(chorddiag))
 
 # ── Load processed data ───────────────────────────────────────────────────────
 # Reprocess whenever output/ folders differ from what is cached in df_magpie.rds
@@ -90,29 +91,38 @@ CHART_TYPE_CHOICES <- c("Line chart", "Bar chart", "Area chart")
 CHART_TYPE_ICONS   <- c("Line chart" = "chart-line", "Bar chart" = "chart-column", "Area chart" = "chart-area")
 CHART_TYPE_LABELS  <- c("Line chart" = "Line chart", "Bar chart" = "Column chart", "Area chart" = "Area chart")
 
-chart_type_ui <- function(id) {
-  full_id <- paste0(id, "_chart")
+# Generalized beyond just "Chart type" so the Land Use Change tab's
+# Sankey/Chord picker (see LUC_DIAGRAM_CHOICES below) can reuse the exact
+# same icon-dropdown widget + its shiny:connected JS handler (that handler
+# queries `.chart-type-dropdown` generically by class/data-attributes, not
+# by a hardcoded id, so a second instance with different choices/icons/ids
+# needs zero JS changes). Defaults reproduce the original Chart-type-only
+# signature exactly, so every existing chart_type_ui(id) call is unaffected.
+chart_type_ui <- function(id, input_suffix = "_chart", choices = CHART_TYPE_CHOICES,
+                          icons = CHART_TYPE_ICONS, labels = CHART_TYPE_LABELS,
+                          default = choices[1], label = "Chart type") {
+  full_id <- paste0(id, input_suffix)
   div(class = "chart-type-dropdown dropdown", `data-chart-id` = full_id,
       tags$button(
         class = "btn btn-outline-secondary btn-sm dropdown-toggle chart-type-toggle",
         type = "button", `data-bs-toggle` = "dropdown", `aria-expanded` = "false",
-        title = "Chart type",
-        tags$i(class = paste0("fas fa-", CHART_TYPE_ICONS[["Line chart"]]))
+        title = label,
+        tags$i(class = paste0("fas fa-", icons[[default]]))
       ),
       tags$ul(class = "dropdown-menu",
-        lapply(CHART_TYPE_CHOICES, function(choice) {
+        lapply(choices, function(choice) {
           tags$li(tags$a(
             href = "#",
-            class = paste("dropdown-item chart-type-item", if (choice == "Line chart") "active"),
-            `data-value` = choice, `data-icon` = CHART_TYPE_ICONS[[choice]],
-            tags$i(class = paste0("fas fa-", CHART_TYPE_ICONS[[choice]])), " ", CHART_TYPE_LABELS[[choice]]
+            class = paste("dropdown-item chart-type-item", if (choice == default) "active"),
+            `data-value` = choice, `data-icon` = icons[[choice]],
+            tags$i(class = paste0("fas fa-", icons[[choice]])), " ", labels[[choice]]
           ))
         })
       ),
       div(class = "chart-type-hidden-radio",
-          radioButtons(full_id, "Chart type",
-                       choices = setNames(CHART_TYPE_CHOICES, CHART_TYPE_LABELS[CHART_TYPE_CHOICES]),
-                       selected = "Line chart"))
+          radioButtons(full_id, label,
+                       choices = setNames(choices, labels[choices]),
+                       selected = default))
   )
 }
 
@@ -979,6 +989,18 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
 LUC_CLASSES <- c("Primary Forest", "Cropland", "Pastures and Rangelands",
                  "Secondary Forest", "Other Land", "Urban Area", "Planted Forest")
 
+# Chord-only order — same set of 7 classes as LUC_CLASSES, but with Planted
+# Forest moved next to Primary Forest instead of next to Urban Area. Unlike
+# the Sankey (2 fixed columns), the Chord's circular layout has every class
+# sitting directly next to two neighbours regardless of order, and Urban
+# Area/Planted Forest are both tiny slices (small arcs) — placed adjacent,
+# their labels crowded each other even after de-rotating/wrapping them (see
+# make_luc_chord). Moving Planted Forest here doesn't touch the Sankey's own
+# order at all, since make_luc_sankey still defaults to LUC_CLASSES.
+LUC_CHORD_CLASSES <- c("Primary Forest", "Planted Forest", "Cropland",
+                       "Pastures and Rangelands", "Secondary Forest",
+                       "Other Land", "Urban Area")
+
 # One representative colour per class (unlike land_class_cfg's map colour
 # *palettes*, a Sankey needs a single hex per class since all 7 appear on the
 # same diagram at once). Cropland/Pastures tuned per user request (egg-yolk
@@ -994,6 +1016,15 @@ LUC_CLASS_COLORS <- c(
   "Other Land"              = "#8D6E63",
   "Urban Area"              = "#757575"
 )
+
+# Diagram-type picker (Sankey / Chord) — reuses chart_type_ui()'s icon
+# dropdown widget (see that function's comment) with a different input
+# suffix ("_diagram" instead of "_chart") so it doesn't collide with the
+# Line/Bar/Area chart-type picker used elsewhere in the app; this tab has no
+# such picker of its own otherwise.
+LUC_DIAGRAM_CHOICES <- c("Chord", "Sankey")
+LUC_DIAGRAM_ICONS   <- c("Sankey" = "water", "Chord" = "circle-nodes")
+LUC_DIAGRAM_LABELS  <- c("Sankey" = "Sankey", "Chord" = "Chord")
 
 # Land Use Change's own stock lookup: which df_magpie `type` holds each
 # class's Resources|Land Cover stock (Mha at a single year, not a flow).
@@ -1061,14 +1092,20 @@ get_luc_flows <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_ye
   pairs[pairs$value > 1e-4, c("from", "to", "value")]
 }
 
+# Plain-text title shared by both diagram types — plotly (Sankey) wraps it
+# in <b> itself via its own font/HTML support; chorddiag has no title
+# concept at all, so make_luc_server draws this as a plain styled <div>
+# above the widget instead (see the renderUI grid). No "Land Use Change"
+# prefix — the nav tab itself already says that.
+luc_title_text <- function(scen, start_year = 2020, end_year = 2050)
+  paste0(start_year, " → ", end_year, " | ", scen)
+
 make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_year = 2050) {
   flows <- get_luc_flows(scen, classes, start_year, end_year)
   # <b> + font colour/size matches the Land Use tab's own chart title (see
   # make_plot's `layout(title = ...)`) so this tab's titles look consistent
-  # with the rest of the app. No "Land Use Change" prefix — the nav tab
-  # itself already says that; repeating it in every diagram's own title was
-  # just noise the user asked to drop.
-  title_txt <- paste0("<b>", start_year, " → ", end_year, " | ", scen, "</b>")
+  # with the rest of the app.
+  title_txt <- paste0("<b>", luc_title_text(scen, start_year, end_year), "</b>")
   title_font <- list(color = "black", size = 15)
 
   if (nrow(flows) == 0) {
@@ -1131,6 +1168,46 @@ make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_
            margin = list(t = 45, b = 10, l = 10, r = 10))
 }
 
+# Square from/to matrix for chorddiag — same flows get_luc_flows already
+# returns for the Sankey (including the "stayed as X" diagonal), just
+# reshaped: chorddiag reads a plain numeric matrix, row i -> column j.
+luc_flow_matrix <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_year = 2050) {
+  flows <- get_luc_flows(scen, classes, start_year, end_year)
+  n <- length(classes)
+  m <- matrix(0, n, n, dimnames = list(classes, classes))
+  if (nrow(flows) > 0)
+    m[cbind(match(flows$from, classes), match(flows$to, classes))] <- flows$value
+  m
+}
+
+# type = "directional" is chorddiag's own support for an asymmetric matrix
+# (row -> column flows, tapered/coloured by source) — exactly what a
+# from/to land conversion matrix is, no extra work needed on our side.
+# Unlike make_luc_sankey, this has no title/annotation of its own — chorddiag
+# has no such concept — and degrades gracefully on an all-zero matrix
+# (verified empirically: renders an empty diagram, doesn't error), so no
+# separate "no data" branch is needed here the way the Sankey has one.
+#
+# The line-wrap for long names (e.g. "Secondary Forest") AND keeping every
+# label horizontal (rather than tangent-to-the-arc, chorddiag's default —
+# see that comment for why: tangential labels near the top/bottom of the
+# circle point almost straight up/down and collide when two small groups,
+# e.g. Urban Area next to Planted Forest, sit close together) are both
+# handled globally in tags$head()'s chordLabelObserver, a MutationObserver
+# (see that comment for why a JS-side observer was needed instead of
+# htmlwidgets::onRender()). margin is a bit larger than chorddiag's own
+# default to leave room for the de-rotated horizontal labels, which can
+# stick out further than tangential ones at some angles. classes defaults to
+# LUC_CHORD_CLASSES (its own circular order), not LUC_CLASSES — see that
+# constant's comment for why the two diagrams don't share one order.
+make_luc_chord <- function(scen, classes = LUC_CHORD_CLASSES, start_year = 2020, end_year = 2050) {
+  m <- luc_flow_matrix(scen, classes, start_year, end_year)
+  chorddiag(m, type = "directional",
+           groupNames = classes, groupColors = unname(LUC_CLASS_COLORS[classes]),
+           groupnamePadding = 50, groupnameFontsize = 11,
+           tooltipUnit = " Mha", precision = 1, margin = 100)
+}
+
 luc_sidebar_ui <- function() {
   tagList(
     scenario_switches_ui("luc"),
@@ -1147,7 +1224,10 @@ luc_sidebar_ui <- function() {
         span("1995", style = "position:absolute; left:0;"),
         span("2020", style = "position:absolute; left:45.45%; transform:translateX(-50%);"),
         span("2050", style = "position:absolute; right:0;")
-    )
+    ),
+    chart_type_ui("luc", input_suffix = "_diagram", choices = LUC_DIAGRAM_CHOICES,
+                  icons = LUC_DIAGRAM_ICONS, labels = LUC_DIAGRAM_LABELS,
+                  default = "Chord", label = "Diagram type")
   )
 }
 
@@ -1164,25 +1244,60 @@ luc_sidebar_ui <- function() {
 make_luc_server <- function(input, output, session) {
   folders_r <- reactive(get_selected_scenarios_r(input, "luc"))
 
+  # renderUI itself decides plotlyOutput vs chorddiagOutput per scenario slot
+  # based on input$luc_diagram — chorddiag has no title of its own (unlike
+  # plotly, which draws it into the SVG), so its slot gets an explicit title
+  # <div> above the widget instead, using the same luc_title_text() both
+  # diagram types share.
   output$luc_grid <- renderUI({
     req(length(folders_r()) > 0)
-    scens <- folders_r()
-    ncol  <- min(length(scens), 3)
-    w     <- floor(12 / ncol)
-    fluidRow(lapply(scens, function(s)
-      column(width = w,
-             div(class = "luc-frame",
-                 plotlyOutput(paste0("luc_plot_", make.names(s)), height = "420px")))
-    ))
+    scens   <- folders_r()
+    ncol    <- min(length(scens), 3)
+    w       <- floor(12 / ncol)
+    diagram <- input$luc_diagram %||% "Chord"
+    yrs     <- input$luc_years %||% c(2020, 2050)
+
+    # chorddiagOutput defaults to width="90%"/height="350px" — chorddiag's
+    # own diameter is min(actual rendered width, height) minus margin, so a
+    # fixed small height bottlenecks the diagram into a small circle even
+    # inside a much wider column (reported: 2 wide columns, tiny circles).
+    # width="100%" lets it use the column's real width; height is tiered by
+    # ncol as a stand-in for "how wide is this column actually going to be"
+    # (fewer scenarios -> wider columns -> a bigger height cap makes sense) —
+    # not a live measurement like the map grid's JS, but simple and correct
+    # in the common case, and it's recomputed by this same renderUI every
+    # time the scenario count (and so column width) changes.
+    chord_h <- if (ncol == 1) "760px" else if (ncol == 2) "620px" else "480px"
+
+    fluidRow(lapply(scens, function(s) {
+      sid <- make.names(s)
+      widget <- if (diagram == "Chord") {
+        tagList(
+          div(luc_title_text(s, yrs[1], yrs[2]),
+              style = "font-weight:bold; color:black; font-size:15px; text-align:center; margin-bottom:4px;"),
+          chorddiagOutput(paste0("luc_chord_", sid), width = "100%", height = chord_h)
+        )
+      } else {
+        plotlyOutput(paste0("luc_plot_", sid), height = "420px")
+      }
+      column(width = w, div(class = "luc-frame", style = "flex-direction:column;", widget))
+    }))
   })
 
   for (s in available_scenarios) {
     local({
-      scen   <- s
-      out_id <- paste0("luc_plot_", make.names(scen))
-      output[[out_id]] <- renderPlotly({
-        req(isTRUE(input[[paste0("luc_scen_", make.names(scen))]]), input$luc_years)
+      scen     <- s
+      sid      <- make.names(scen)
+      on_r     <- reactive(isTRUE(input[[paste0("luc_scen_", sid)]]))
+
+      output[[paste0("luc_plot_", sid)]] <- renderPlotly({
+        req(on_r(), input$luc_years)
         make_luc_sankey(scen, start_year = input$luc_years[1], end_year = input$luc_years[2])
+      })
+
+      output[[paste0("luc_chord_", sid)]] <- renderChorddiag({
+        req(on_r(), input$luc_years)
+        make_luc_chord(scen, start_year = input$luc_years[1], end_year = input$luc_years[2])
       })
     })
   }
@@ -3075,6 +3190,87 @@ ui <- page_navbar(
             });
           });
         });
+
+        // Land Use Change tab — Chord diagrams: chorddiag draws each group
+        // name as a single-line SVG text element with no wrap support at
+        // all (see its own chorddiag.js — plain .text(d.label)), so a long
+        // name like 'Secondary Forest' gets clipped against the plot edge.
+        // A first fix via htmlwidgets::onRender() worked on the INITIAL
+        // render but not after: chorddiag's own resize() method (fired
+        // whenever the widget's container changes size — e.g. toggling one
+        // more scenario re-renders the whole luc_grid with a different
+        // chord_h) calls its internal renderValue() DIRECTLY
+        // (this.renderValue(...)), bypassing htmlwidgets' normal
+        // render-complete dispatch that onRender's hook relies on —
+        // confirmed in chorddiag.js: resize() wipes the SVG
+        // (svgContainer.selectAll('*').remove()) and rebuilds plain
+        // single-line text again, with no way for an onRender hook to run.
+        // A MutationObserver sidesteps this entirely by reacting to the
+        // actual DOM change (a fresh plain-text element appearing under
+        // g.names) instead of a render-lifecycle hook chorddiag's resize
+        // path doesn't go through — it fires no matter which code path
+        // produced the new text, is idempotent (skips an element that
+        // already has a tspan child, so it can't loop on its own mutations
+        // or double-wrap), and only needs to be set up once here (inside
+        // this same shiny:connected handler, so document.body is
+        // guaranteed to exist) since it watches the whole page from then on.
+        // De-rotation: chorddiag positions each label's parent <g> with
+        // rotate(angle-90) translate(r, 0) (angle/r come from the datum
+        // D3 already bound to that <g> — {angle, handside, label, padding},
+        // see chorddiag.js's groupLabels()), which is a polar-coordinates
+        // trick that also rotates the label text to follow the arc
+        // tangentially. We want the SAME position but no rotation, so the
+        // wrapped 2-line label stays upright and readable everywhere on the
+        // circle (and, per user request, doesn't crowd a neighbour as
+        // badly near the top/bottom, where tangential text points almost
+        // straight up/down): read r back out of the existing transform,
+        // recompute the equivalent Cartesian (x, y) from the datum's own
+        // angle, and replace the transform with a plain translate — no
+        // rotate at all. The inner <text>'s own conditional rotate(180)
+        // (chorddiag's fix for upside-down text on the left half, only
+        // needed because of the arc rotation) is cleared for the same
+        // reason. text-anchor ('start'/'end' by handside, set once at
+        // creation and left alone here) still points the right way after
+        // de-rotating, since handside already tracks which side of the
+        // circle the label is on. Guarded by data-derotated so re-running
+        // this (the observer fires on every fresh render) doesn't
+        // re-derive from an already-rewritten transform.
+        function wrapChordLabel(textEl) {
+          var g = textEl.parentNode;
+          if (g && !g.getAttribute('data-derotated')) {
+            var datum = d3.select(g).datum();
+            var m = /translate\\(\\s*([-\\d.]+)/.exec(g.getAttribute('transform') || '');
+            if (datum && m) {
+              var r   = parseFloat(m[1]);
+              var phi = datum.angle - Math.PI / 2;
+              g.setAttribute('transform', 'translate(' + (r * Math.cos(phi)) + ',' + (r * Math.sin(phi)) + ')');
+              g.setAttribute('data-derotated', '1');
+            }
+            d3.select(textEl).attr('transform', null);
+          }
+          var text = d3.select(textEl);
+          if (!text.select('tspan').empty()) return;
+          var words = text.text().split(' ');
+          if (words.length < 2) return;
+          var bestI = 1, bestDiff = Infinity;
+          for (var i = 1; i < words.length; i++) {
+            var diff = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length);
+            if (diff < bestDiff) { bestDiff = diff; bestI = i; }
+          }
+          text.text(null);
+          text.append('tspan').attr('x', 0).attr('dy', '-0.3em').text(words.slice(0, bestI).join(' '));
+          text.append('tspan').attr('x', 0).attr('dy', '1.1em').text(words.slice(bestI).join(' '));
+        }
+        new MutationObserver(function(mutations) {
+          mutations.forEach(function(m) {
+            m.addedNodes.forEach(function(node) {
+              if (node.nodeType !== 1) return;
+              if (node.matches && node.matches('g.names text')) wrapChordLabel(node);
+              if (node.querySelectorAll)
+                node.querySelectorAll('g.names text').forEach(wrapChordLabel);
+            });
+          });
+        }).observe(document.body, { childList: true, subtree: true });
       });
     ")),
     tags$style(HTML("
