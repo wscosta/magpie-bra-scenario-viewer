@@ -1025,6 +1025,9 @@ LUC_STOCK_TYPE <- c(
 # report.rds-level view.
 get_luc_flows <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_year = 2050,
                           include_persistence = TRUE) {
+  if (end_year <= start_year)
+    return(data.frame(from = character(0), to = character(0), value = numeric(0)))
+
   periods <- seq(start_year + 5, end_year, by = 5)
   pairs <- expand.grid(from = classes, to = classes, stringsAsFactors = FALSE)
   pairs <- pairs[pairs$from != pairs$to, ]
@@ -1060,14 +1063,21 @@ get_luc_flows <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_ye
 
 make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_year = 2050) {
   flows <- get_luc_flows(scen, classes, start_year, end_year)
-  title_txt <- paste0("Land Use Change | ", start_year, " → ", end_year, " | ", scen)
+  # <b> + font colour/size matches the Land Use tab's own chart title (see
+  # make_plot's `layout(title = ...)`) so this tab's titles look consistent
+  # with the rest of the app. No "Land Use Change" prefix — the nav tab
+  # itself already says that; repeating it in every diagram's own title was
+  # just noise the user asked to drop.
+  title_txt <- paste0("<b>", start_year, " → ", end_year, " | ", scen, "</b>")
+  title_font <- list(color = "black", size = 15)
 
   if (nrow(flows) == 0) {
+    msg <- if (end_year <= start_year) "End year must be after start year"
+           else "No land-use transitions in this window"
     return(plot_ly() %>%
-      layout(title = list(text = title_txt, font = list(size = 14)),
+      layout(title = list(text = title_txt, font = title_font),
              xaxis = list(visible = FALSE), yaxis = list(visible = FALSE),
-             annotations = list(text = "No land-use transitions in this window",
-                               showarrow = FALSE, font = list(size = 13))))
+             annotations = list(text = msg, showarrow = FALSE, font = list(size = 13))))
   }
 
   n <- length(classes)
@@ -1116,16 +1126,28 @@ make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_
       hovertemplate = "%{source.label} → %{target.label}: %{value:.2f} Mha<extra></extra>"
     )
   ) %>%
-    layout(title = list(text = title_txt, font = list(size = 14), y = 0.99, yanchor = "top"),
+    layout(title = list(text = title_txt, font = title_font, y = 0.95, yanchor = "top"),
            font = list(size = 11),
-           margin = list(t = 70, b = 10, l = 10, r = 10))
+           margin = list(t = 45, b = 10, l = 10, r = 10))
 }
 
 luc_sidebar_ui <- function() {
   tagList(
     scenario_switches_ui("luc"),
-    p("Shows land-cover conversions between 2020 and 2050, including area that stayed in the same class.",
-      style = "font-size:11px; color:#666; margin-top:8px;")
+    # ticks = FALSE hides shiny's default dense tick ruler (one label per
+    # step, i.e. 1995,2000,2005,...,2050 — cluttered); the 3 spans below draw
+    # just 1995/2020/2050 instead, positioned by exact % along the 1995-2050
+    # range (2020 sits at (2020-1995)/(2050-1995) = 45.45%, not the visual
+    # midpoint). Dragging still snaps every 5 years (step = 5) and still
+    # shows the live value in a tooltip bubble while dragging — ticks only
+    # controls the static ruler, not that.
+    sliderInput("luc_years", "Period", min = 1995, max = 2050, step = 5,
+               value = c(2020, 2050), sep = "", ticks = FALSE),
+    div(style = "position:relative; height:14px; margin-top:-6px; font-size:11px; color:#666;",
+        span("1995", style = "position:absolute; left:0;"),
+        span("2020", style = "position:absolute; left:45.45%; transform:translateX(-50%);"),
+        span("2050", style = "position:absolute; right:0;")
+    )
   )
 }
 
@@ -1148,7 +1170,9 @@ make_luc_server <- function(input, output, session) {
     ncol  <- min(length(scens), 3)
     w     <- floor(12 / ncol)
     fluidRow(lapply(scens, function(s)
-      column(width = w, plotlyOutput(paste0("luc_plot_", make.names(s)), height = "420px"))
+      column(width = w,
+             div(class = "luc-frame",
+                 plotlyOutput(paste0("luc_plot_", make.names(s)), height = "420px")))
     ))
   })
 
@@ -1157,8 +1181,8 @@ make_luc_server <- function(input, output, session) {
       scen   <- s
       out_id <- paste0("luc_plot_", make.names(scen))
       output[[out_id]] <- renderPlotly({
-        req(isTRUE(input[[paste0("luc_scen_", make.names(scen))]]))
-        make_luc_sankey(scen)
+        req(isTRUE(input[[paste0("luc_scen_", make.names(scen))]]), input$luc_years)
+        make_luc_sankey(scen, start_year = input$luc_years[1], end_year = input$luc_years[2])
       })
     })
   }
@@ -3200,6 +3224,19 @@ ui <- page_navbar(
         position: absolute; bottom: 8px; left: 8px; z-index: 500;
         font-size: 0.75rem; padding: 4px 10px;
         box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+      }
+      /* Land Use Change tab: each scenario's Sankey sits in its own box, but
+         an invisible one on purpose — no border/background, just the
+         containment behaviour. position:relative + overflow:hidden contains
+         any stray Plotly DOM state (the make_luc_server renderUI grid
+         rebuilds from scratch on every scenario toggle) so a chart can't
+         visually bleed into its neighbour — reported happening rarely right
+         after switching a scenario off. flex centering keeps the chart (and
+         its title, which plotly centers within the chart's own area) in the
+         middle of the box by default. */
+      .luc-frame {
+        position: relative; overflow: hidden;
+        display: flex; align-items: center; justify-content: center;
       }
       /* ensure_maps_ready()'s withProgress (style = old) re-skinned into a
          centered, backdrop-dimmed box — scoped under .shiny-progress-container
