@@ -15,6 +15,9 @@ mif_var_map <- c(
   "Resources|Land Cover|+|Pastures and Rangelands"                                         = "Pastures and Rangelands",
   "Resources|Land Cover|+|Other Land"                                                      = "Other Land",
   "Resources|Land Cover|+|Urban Area"                                                      = "Urban",
+  # Planted Forest stock — needed (as its own class, not folded into "Forest")
+  # only for the Land Use Change tab's "stayed as X" persistence flows.
+  "Resources|Land Cover|Forest|+|Planted Forest"                                           = "Planted Forest",
   # Crop area
   "Resources|Land Cover|Cropland|Croparea|Crops|Oil crops|+|Soybean"                       = "Soybean Area",
   "Resources|Land Cover|Cropland|Croparea|Crops|Cereals|+|Maize"                           = "Maize Area",
@@ -44,6 +47,34 @@ mif_var_map <- c(
   "Emissions|N2O|Land|Peatland|+|Managed"                                                  = "N2O Peatland",
   "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss"          = "N2O Soil Organic Matter Loss"
 )
+
+# ── Land Use Change tab: full land-transition matrix (Mha/yr) ────────────────
+# `Resources|Land Transitions|From {X}|...|To {Y}` gives gross area converted
+# from class X to class Y per 5-year period (verified against report.rds's
+# own Land Cover stock: summing these flows over 1995-2020 exactly reproduces
+# the Primary Forest stock change over that window, confirming each period's
+# value is the flow *ending* at that period, i.e. covering (period-5, period)).
+# MUST stay in sync with 02_shiny_app.R's own copy of LUC_CLASSES (that copy
+# builds the Sankey diagram; this one only needs the variable names to know
+# what to keep). Stored as type = "LUC|{from}|{to}" so 02_shiny_app.R can
+# parse the pair back out of df_magpie without a second lookup table.
+LUC_CLASSES <- c("Primary Forest", "Secondary Forest", "Planted Forest",
+                 "Cropland", "Pastures and Rangelands", "Other Land", "Urban Area")
+
+luc_var_name <- function(from, to) {
+  if (to %in% c("Planted Forest", "Primary Forest", "Secondary Forest")) {
+    paste0("Resources|Land Transitions|From ", from, "|To Forest|+|To ", to)
+  } else {
+    paste0("Resources|Land Transitions|From ", from, "|+|To ", to)
+  }
+}
+
+luc_pairs <- expand.grid(from = LUC_CLASSES, to = LUC_CLASSES, stringsAsFactors = FALSE)
+luc_pairs <- luc_pairs[luc_pairs$from != luc_pairs$to, ]
+luc_var_map <- setNames(paste0("LUC|", luc_pairs$from, "|", luc_pairs$to),
+                        mapply(luc_var_name, luc_pairs$from, luc_pairs$to))
+
+mif_var_map <- c(mif_var_map, luc_var_map)
 
 # ── Scan output/ for scenarios ────────────────────────────────────────────────
 folders <- list.dirs(output_dir, recursive = FALSE, full.names = FALSE)

@@ -962,6 +962,208 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
   )
 }
 
+# ── Land Use Change tab (Sankey diagram) ─────────────────────────────────────
+# Uses the `Resources|Land Transitions|From X|...|To Y` variables in
+# report.rds (Mha/yr, pre-parsed by 01_process_data.R into df_magpie's
+# `type = "LUC|{from}|{to}"` rows) to show gross land-cover conversions
+# between 2020 and 2050 as a Sankey diagram (2020 classes on the left, 2050
+# classes on the right) — the "trase-style" flow visual the user asked for.
+# First version: fixed 2020->2050 window, one Sankey per selected scenario,
+# laid out side by side (see make_luc_server below).
+#
+# Order here is the node display order (top-to-bottom on the diagram), per
+# user request — not grouped by forest/agriculture/other anymore. Must
+# contain the same SET of classes as 01_process_data.R's own LUC_CLASSES
+# copy (that one drives which report.rds variables get kept at all) — the
+# order itself doesn't need to match there, only here does it affect display.
+LUC_CLASSES <- c("Primary Forest", "Cropland", "Pastures and Rangelands",
+                 "Secondary Forest", "Other Land", "Urban Area", "Planted Forest")
+
+# One representative colour per class (unlike land_class_cfg's map colour
+# *palettes*, a Sankey needs a single hex per class since all 7 appear on the
+# same diagram at once). Cropland/Pastures tuned per user request (egg-yolk
+# yellow / blue-leaning purple); the rest keep the original hue families
+# mirroring land_class_cfg/mapbiomas_class_cfg (forest = greens, urban =
+# grey), with the 3 forest types distinguished by shade (darkest = Primary).
+LUC_CLASS_COLORS <- c(
+  "Primary Forest"          = "#1B5E20",
+  "Secondary Forest"        = "#43A047",
+  "Planted Forest"          = "#A5D6A7",
+  "Cropland"                = "#F4B400",
+  "Pastures and Rangelands" = "#5E35B1",
+  "Other Land"              = "#8D6E63",
+  "Urban Area"              = "#757575"
+)
+
+# Land Use Change's own stock lookup: which df_magpie `type` holds each
+# class's Resources|Land Cover stock (Mha at a single year, not a flow).
+# Only "Urban Area" differs from its own LUC_CLASSES name (df_magpie/
+# landuse_map call it "Urban"); "Planted Forest" needed a new entry added to
+# 01_process_data.R's mif_var_map since the existing tabs never track it as
+# its own class (they only show combined "Forest").
+LUC_STOCK_TYPE <- c(
+  "Primary Forest" = "Primary Forest", "Secondary Forest" = "Secondary Forest",
+  "Planted Forest" = "Planted Forest", "Cropland" = "Cropland",
+  "Pastures and Rangelands" = "Pastures and Rangelands", "Other Land" = "Other Land",
+  "Urban Area" = "Urban"
+)
+
+# Sums the from->to flows over the periods between start_year and end_year
+# (exclusive of start_year, inclusive of end_year — see the comment on
+# LUC_CLASSES in 01_process_data.R for why: each period's value covers the
+# 5 years *ending* at that period) and converts Mha/yr -> Mha moved in that
+# window. Tiny values (~1e-18, floating-point noise already present in
+# report.rds) are dropped rather than shown as invisible zero-width links.
+#
+# Also adds one "stayed as X" row per class (from == to) so node widths
+# reflect each class's full start_year stock, not just the area that
+# actually converted — persistence = stock(X, start_year) - total outflow
+# from X over the window, floored at 0. This is a simple mass-balance
+# estimate, not an exact cell-level "still the same parcel" count (a cell
+# could leave X and later re-enter X within the window and would be counted
+# as outflow + inflow rather than persistence) — fine for this aggregated,
+# report.rds-level view.
+get_luc_flows <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_year = 2050,
+                          include_persistence = TRUE) {
+  periods <- seq(start_year + 5, end_year, by = 5)
+  pairs <- expand.grid(from = classes, to = classes, stringsAsFactors = FALSE)
+  pairs <- pairs[pairs$from != pairs$to, ]
+  pairs$type <- paste0("LUC|", pairs$from, "|", pairs$to)
+
+  sub <- df_magpie[df_magpie$folder == scen & df_magpie$type %in% pairs$type &
+                     df_magpie$year %in% periods, ]
+
+  if (nrow(sub) == 0) {
+    pairs$value <- 0
+  } else {
+    agg <- aggregate(value ~ type, data = sub, sum)
+    agg$value <- agg$value * 5   # Mha/yr, 5 years per period -> Mha moved in that period
+    pairs$value <- agg$value[match(pairs$type, agg$type)]
+    pairs$value[is.na(pairs$value)] <- 0
+  }
+  pairs$value[pairs$value < 1e-4] <- 0
+
+  if (include_persistence) {
+    stock <- df_magpie[df_magpie$folder == scen & df_magpie$year == start_year &
+                         df_magpie$type %in% unname(LUC_STOCK_TYPE[classes]), ]
+    stock_val  <- setNames(stock$value[match(LUC_STOCK_TYPE[classes], stock$type)], classes)
+    outflow    <- setNames(sapply(classes, function(cl) sum(pairs$value[pairs$from == cl])), classes)
+    persistence <- pmax(stock_val - outflow, 0, na.rm = FALSE)
+    persistence[is.na(persistence)] <- 0
+    pairs <- rbind(pairs, data.frame(from = classes, to = classes,
+                                     type = paste0("LUC|", classes, "|", classes),
+                                     value = unname(persistence), stringsAsFactors = FALSE))
+  }
+
+  pairs[pairs$value > 1e-4, c("from", "to", "value")]
+}
+
+make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_year = 2050) {
+  flows <- get_luc_flows(scen, classes, start_year, end_year)
+  title_txt <- paste0("Land Use Change | ", start_year, " → ", end_year, " | ", scen)
+
+  if (nrow(flows) == 0) {
+    return(plot_ly() %>%
+      layout(title = list(text = title_txt, font = list(size = 14)),
+             xaxis = list(visible = FALSE), yaxis = list(visible = FALSE),
+             annotations = list(text = "No land-use transitions in this window",
+                               showarrow = FALSE, font = list(size = 13))))
+  }
+
+  n <- length(classes)
+  # arrangement = "fixed" + explicit node x/y pins every node to LUC_CLASSES'
+  # own order — without it, plotly's default layout ("snap") re-sorts nodes
+  # top-to-bottom per scenario to minimize link crossings, so the same class
+  # can land in a different row from one scenario's diagram to the next
+  # (caught visually: BRA_default matched the requested order, BRA_capEmissions
+  # didn't, purely because its flow magnitudes gave the auto-layout a
+  # different crossing-minimizing solution).
+  #
+  # y must be value-weighted, NOT evenly spaced by count: plotly still sizes
+  # each node's rectangle proportionally to its own total value regardless of
+  # "fixed" arrangement, so evenly-spaced centers made a large node (e.g.
+  # Primary Forest, ~200 Mha) tall enough to visually overlap a small
+  # neighbour (e.g. Cropland, ~60 Mha) sitting at the next evenly-spaced slot
+  # (caught visually: their rectangles/labels overlapped). node_y_positions()
+  # instead stacks nodes like a bar chart — height ∝ value, small pad between
+  # — so two nodes only ever touch, never overlap, however skewed the values.
+  node_y_positions <- function(values, pad_frac = 0.02) {
+    values <- pmax(values, 1e-6)
+    n_v <- length(values)
+    usable <- max(1 - pad_frac * (n_v - 1), 0.5)
+    heights <- values / sum(values) * usable
+    starts <- cumsum(c(0, heights[-n_v])) + pad_frac * (seq_len(n_v) - 1)
+    starts + heights / 2
+  }
+  left_totals  <- sapply(classes, function(cl) sum(flows$value[flows$from == cl]))
+  right_totals <- sapply(classes, function(cl) sum(flows$value[flows$to   == cl]))
+
+  plot_ly(
+    type = "sankey", orientation = "h", arrangement = "fixed",
+    node = list(
+      label = c(classes, classes),
+      color = unname(LUC_CLASS_COLORS[c(classes, classes)]),
+      x = c(rep(0.001, n), rep(0.999, n)),
+      y = c(node_y_positions(left_totals), node_y_positions(right_totals)),
+      pad = 12, thickness = 16,
+      line = list(color = "white", width = 0.5)
+    ),
+    link = list(
+      source = match(flows$from, classes) - 1,
+      target = match(flows$to,   classes) - 1 + n,
+      value  = flows$value,
+      color  = hex_to_rgba(unname(LUC_CLASS_COLORS[flows$from]), 0.45),
+      hovertemplate = "%{source.label} → %{target.label}: %{value:.2f} Mha<extra></extra>"
+    )
+  ) %>%
+    layout(title = list(text = title_txt, font = list(size = 14), y = 0.99, yanchor = "top"),
+           font = list(size = 11),
+           margin = list(t = 70, b = 10, l = 10, r = 10))
+}
+
+luc_sidebar_ui <- function() {
+  tagList(
+    scenario_switches_ui("luc"),
+    p("Shows land-cover conversions between 2020 and 2050, including area that stayed in the same class.",
+      style = "font-size:11px; color:#666; margin-top:8px;")
+  )
+}
+
+# One Sankey per scenario, side by side — same "toggle a scenario, see its own
+# chart appear" idea as the map tabs' N-scenario grid (see map_stage_ui), but
+# via a plain dynamic renderUI + Bootstrap column grid instead of that
+# feature's JS pixel-measurement machinery: plotly widgets already size
+# themselves to their container, so there is no equivalent of the
+# image/leaflet sizing problem that machinery exists to solve. Render
+# functions are still pre-registered once per `available_scenarios` (not
+# inside the dynamic UI), matching the established pattern elsewhere in this
+# file (e.g. the biome mini-charts loop in make_tab_server) — only the
+# *currently selected* ones ever get a placeholder in the DOM to bind to.
+make_luc_server <- function(input, output, session) {
+  folders_r <- reactive(get_selected_scenarios_r(input, "luc"))
+
+  output$luc_grid <- renderUI({
+    req(length(folders_r()) > 0)
+    scens <- folders_r()
+    ncol  <- min(length(scens), 3)
+    w     <- floor(12 / ncol)
+    fluidRow(lapply(scens, function(s)
+      column(width = w, plotlyOutput(paste0("luc_plot_", make.names(s)), height = "420px"))
+    ))
+  })
+
+  for (s in available_scenarios) {
+    local({
+      scen   <- s
+      out_id <- paste0("luc_plot_", make.names(scen))
+      output[[out_id]] <- renderPlotly({
+        req(isTRUE(input[[paste0("luc_scen_", make.names(scen))]]))
+        make_luc_sankey(scen)
+      })
+    })
+  }
+}
+
 # ── Crops sidebar UI ─────────────────────────────────────────────────────────
 crops_sidebar_ui <- function() {
   tagList(
@@ -3041,6 +3243,10 @@ ui <- page_navbar(
                                                     show_region = TRUE)),
                    uiOutput("lu_ui"))),
 
+  nav_panel(HTML("&#x1F504; Land Use Change"),
+    layout_sidebar(sidebar = sidebar(luc_sidebar_ui()),
+                   uiOutput("luc_grid"))),
+
   nav_panel(HTML("&#x1F4A8; Emissions"),
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("em", emiss_map, "Emission Class")),
                    uiOutput("em_ui"))),
@@ -3099,7 +3305,7 @@ ui <- page_navbar(
 # (nothing errors — `id` just never matches an existing input).
 TAB_SCENARIO_SETS <- list(
   lu = available_scenarios, em = available_scenarios,
-  cr = available_scenarios, lv = available_scenarios,
+  cr = available_scenarios, lv = available_scenarios, luc = available_scenarios,
   mp = mz_scenarios, df = mz_scenarios, cm = mz_crop_scenarios
 )
 
@@ -3138,6 +3344,7 @@ server <- function(input, output, session) {
   make_tab_server("em", emiss_map,     input, output, session, tbl_prefix = "Emissions")
   make_crops_server(input, output, session)
   make_tab_server("lv", livestock_map, input, output, session)
+  make_luc_server(input, output, session)
   make_maps_server(input, output, session)
   make_crop_maps_server(input, output, session)
   make_defor_server(input, output, session)

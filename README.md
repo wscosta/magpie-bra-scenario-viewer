@@ -9,6 +9,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | Tab | What you'll find |
 |-----|-----------------|
 | 🏞️ **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG). Switch **Region** to break any class down by Brazil's 6 biomes |
+| 🔄 **Land Use Change** | Sankey diagram of land-cover conversions between 2020 and 2050 — where each class's area ended up, and how much stayed the same — one diagram per selected scenario, side by side |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production over time |
@@ -28,6 +29,12 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 - The table below switches too: rows are grouped by biome (all selected scenarios together), with a **Total** row per scenario at the end — always equal to the national value shown on the Country view
 - Biome data comes from the `cell.land_0.5.mz` cell grid, not the national report — so mini-chart y-axes auto-scale independently by default (a small biome like Pantanal isn't squashed by Amazon's scale)
 - Check **"Same scale (0-MAX)"** (appears next to "Start y-axis at zero" in Biomes mode) to instead force all 6 charts onto one shared 0-to-max range, for directly comparing magnitudes across biomes. The two switches are mutually exclusive — turning one on turns the other off, though both can be off
+
+### 🔄 Land Use Change
+- One Sankey diagram per selected scenario (side by side), showing 2020 classes on the left flowing into 2050 classes on the right
+- Node order: Primary Forest, Cropland, Pastures and Rangelands, Secondary Forest, Other Land, Urban Area, Planted Forest — the same on every scenario's diagram
+- Flow colour = the class the land started in (2020); node width = that class's total area
+- Includes "stayed as X" flows, not just conversions — so each diagram's totals always match the class's full 2020 stock on the left and 2050 stock on the right
 
 ### 🌾 Crops — Region breakdown
 - Same **Region** control as Land Use, but only available for the **Area** indicator (Production and Yield have no cell-level data to break down by biome)
