@@ -3,7 +3,6 @@ suppressPackageStartupMessages(library(dplyr))
 output_dir <- "output"
 
 # ── MIF variable → display type name ─────────────────────────────────────────
-# Names taken from 04_buildReport.R variable → type mapping
 # NOTE: variable column in quitte objects is a factor; always use as.character()
 #       before indexing this map.
 mif_var_map <- c(
@@ -113,8 +112,8 @@ mif_var_map <- c(mif_var_map, luc_net_change_map)
 
 # ── Others tab: Protected Area (sum of all 7 land classes, million ha) ───────
 # `Resources|Land Cover Conserved|{class}|+|Protected` — same 7 classes as
-# LUC_CLASSES, summed into one "Protected Area" total (project decision,
-# Alex, 2026-08-04). No historical comparison yet.
+# LUC_CLASSES, summed into one "Protected Area" total. No historical
+# comparison yet.
 protected_area_var <- function(class) {
   if (class %in% c("Primary Forest", "Secondary Forest")) {
     paste0("Resources|Land Cover Conserved|Forest|Natural Forest|", class, "|+|Protected")
@@ -151,10 +150,10 @@ process_scenario <- function(folder) {
 df_magpie <- bind_rows(lapply(folders, process_scenario))
 
 # ── Livestock tab: Meat Demand (Ruminant + Pig + Poultry, tDM) ───────────────
-# Per explicit project decision (Alex, 2026-08-04): sum all 3 meat types
-# (not Ruminant alone) — provisional, may be split back out per-species if
-# the wider group decides otherwise. Kept in Mt DM/yr (report.rds's own
-# unit for these Demand variables) — no historical source yet.
+# Sum all 3 meat types (not Ruminant alone) — provisional, may be split back
+# out per-species if the wider group decides otherwise. Kept in Mt DM/yr
+# (report.rds's own unit for these Demand variables) — no historical
+# source yet.
 meat_demand <- df_magpie %>%
   filter(type %in% c("Ruminant Meat Demand", "Pig Meat Demand", "Poultry Meat Demand")) %>%
   group_by(folder, year) %>%
@@ -166,8 +165,7 @@ df_magpie <- bind_rows(df_magpie, meat_demand)
 # ── Livestock tab: Meat Demand per Capita (kg DM/capita/yr) ──────────────────
 # Meat Demand (Mt DM/yr) / Population (million people) is already t DM per
 # person per year (Mega cancels Mega) — × 1000 for the more standard
-# kg/capita/yr reporting unit. Per explicit project decision (Alex,
-# 2026-08-04): divide by Population, keep the DM basis (no fresh-weight
+# kg/capita/yr reporting unit. Keeps the DM basis (no fresh-weight
 # conversion, same as Meat Demand itself).
 population <- df_magpie %>% filter(type == "Population") %>% select(folder, year, population = value)
 meat_demand_pc <- meat_demand %>%
