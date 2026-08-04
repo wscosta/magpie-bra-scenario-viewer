@@ -29,19 +29,13 @@ mif_var_map <- c(
   # Livestock production (raw in Mt DM)
   "Production|Livestock products|+|Ruminant meat"                                          = "Ruminant Meat",
   # Meat demand, per species (Mt DM/yr) — summed into "Meat Demand" below.
-  # Kept in tDM deliberately (per project decision, 2026-08-04) — unlike
-  # Ruminant Meat *production* above, no DM->fresh-weight conversion.
   "Demand|Food|Livestock products|+|Ruminant meat"                                         = "Ruminant Meat Demand",
   "Demand|Food|Livestock products|+|Pig meat"                                              = "Pig Meat Demand",
   "Demand|Food|Livestock products|+|Poultry meat"                                          = "Poultry Meat Demand",
   # Population (million people) — used for Meat Demand per Capita above and
   # directly on the Others tab.
   "Population"                                                                             = "Population",
-  # Nitrogen Use Efficiency — Cropland only, per explicit project decision
-  # (Alex, 2026-08-04): more a proxy for biological N fixation, which is
-  # more about crops than pastures. Pasture Budget's own NUE complete
-  # variable exists in report.rds but is intentionally not used here; may be
-  # added later if the wider group decides to include it.
+  # Nitrogen Use Efficiency — Cropland only
   "Resources|Nitrogen|Cropland Budget|Nitrogen Use Efficiency complete"                    = "NUE (Cropland)",
   # Emissions – totals
   "Emissions|CO2|Land|+|Land-use Change"                                                   = "CO2 AFOLU",
