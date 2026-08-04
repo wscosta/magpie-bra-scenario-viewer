@@ -195,7 +195,24 @@ livestock_map <- list(
   # report.rds reports Ruminant meat production in dry matter (Mt DM/yr); FAOSTAT
   # historical is in fresh/product weight. scale = 1/(1-moisture) converts DM -> fresh
   # weight assuming 50% moisture, same formula as crops_cfg's per-crop `moisture` field.
-  "Ruminant Meat" = list(df_type = "Ruminant Meat", hist_type = "Ruminant Meat", hist_source = "FAOSTAT", has_hist = TRUE, y_label = "Production (Mt)", scale = 1/(1-0.5))
+  "Ruminant Meat" = list(df_type = "Ruminant Meat", hist_type = "Ruminant Meat", hist_source = "FAOSTAT", has_hist = TRUE, y_label = "Production (Mt)", scale = 1/(1-0.5)),
+  # Meat Demand = Ruminant + Pig + Poultry (01_process_data.R), kept in Mt DM
+  # (no fresh-weight conversion, unlike Ruminant Meat production above) —
+  # explicit project decision, 2026-08-04. No historical source yet.
+  "Meat Demand" = list(df_type = "Meat Demand", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Demand (Mt DM)", scale = 1),
+  # Meat Demand / Population, already converted to kg DM/capita/yr in
+  # 01_process_data.R — scale = 1 here, no further conversion needed.
+  "Meat Demand per Capita" = list(df_type = "Meat Demand per Capita", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Demand (kg DM/capita)", scale = 1)
+)
+
+# Others tab — miscellaneous indicators that don't fit an existing tab.
+others_map <- list(
+  # Cropland only, per explicit project decision (see 01_process_data.R's
+  # mif_var_map comment) — shown as a % (scale = 100) since that's the
+  # standard way NUE is reported in the literature; report.rds's own value
+  # is a plain ratio (Mt Nr/Mt Nr).
+  "NUE (Cropland)" = list(df_type = "NUE (Cropland)", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Efficiency (%)", scale = 100),
+  "Population"      = list(df_type = "Population", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Population (million people)", scale = 1)
 )
 
 # Keep only classes whose df_type is present in df_magpie
@@ -203,6 +220,7 @@ filter_map <- function(m) m[sapply(m, function(cfg) cfg$df_type %in% available_t
 landuse_map   <- filter_map(landuse_map)
 emiss_map     <- filter_map(emiss_map)
 livestock_map <- filter_map(livestock_map)
+others_map    <- filter_map(others_map)
 crops_cfg     <- crops_cfg[sapply(crops_cfg, function(cfg)
   cfg$area_df %in% available_types && cfg$prod_df %in% available_types)]
 
@@ -3663,6 +3681,10 @@ ui <- page_navbar(
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lv", livestock_map, "Product")),
                    uiOutput("lv_ui"))),
 
+  nav_panel(HTML("&#x1F4CB; Others"),
+    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("ot", others_map, "Indicator")),
+                   uiOutput("ot_ui"))),
+
   nav_panel(HTML("&#x1F30D; Land Use Maps"), value = "mp",
     layout_sidebar(sidebar = sidebar(maps_sidebar_ui()),
                    tagList(map_year_timeline_ui("mp", selected = "1995"),
@@ -3710,6 +3732,7 @@ ui <- page_navbar(
 TAB_SCENARIO_SETS <- list(
   lu = available_scenarios, em = available_scenarios,
   cr = available_scenarios, lv = available_scenarios, luc = available_scenarios,
+  ot = available_scenarios,
   mp = mz_scenarios, df = mz_scenarios, cm = mz_crop_scenarios
 )
 
@@ -3748,6 +3771,7 @@ server <- function(input, output, session) {
   make_tab_server("em", emiss_map,     input, output, session, tbl_prefix = "Emissions")
   make_crops_server(input, output, session)
   make_tab_server("lv", livestock_map, input, output, session)
+  make_tab_server("ot", others_map,    input, output, session)
   make_luc_server(input, output, session)
   make_maps_server(input, output, session)
   make_crop_maps_server(input, output, session)

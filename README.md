@@ -12,7 +12,8 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 🔄 **Land Use Change** | Chord, Sankey or Stacked Bar view of land-cover conversions — where each class's area ended up between two years you pick, how much stayed the same, or a period-by-period breakdown of net change per class — one diagram per selected scenario, side by side |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane. Switch **Region** to break the **Area** indicator down by biome |
-| 🐄 **Livestock** | Ruminant meat production over time |
+| 🐄 **Livestock** | Ruminant meat production, plus total meat demand (Ruminant + Pig + Poultry) and meat demand per capita |
+| 📋 **Others** | Miscellaneous indicators that don't fit an existing tab — Nitrogen Use Efficiency (Cropland) and Population |
 | 🌍 **Land Use Maps** | Compare any number of scenarios side by side at 0.5° cell resolution across Brazil, plus historical layers from IBGE (Cropland) and MapBiomas Collection 10 (all 30 land-cover classes) |
 | 🌱 **Crop Maps** | Soybean, Maize, Sugarcane, Rice, Beans and Cassava harvested area maps (rainfed + irrigated) derived from crop share × cropland area, plus historical crop-area layers from IBGE (all 6 crops) and MapBiomas Collection 10 (Soybean, Rice and Sugarcane) |
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
@@ -40,6 +41,13 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 ### 🌾 Crops — Region breakdown
 - Same **Region** control as Land Use, but only available for the **Area** indicator (Production and Yield have no cell-level data to break down by biome)
 - Works the same way: 6 biome mini-charts, a combined table with biome rows + a Total row per scenario matching the Country view exactly
+
+### 🐄 Livestock & 📋 Others — new indicators
+- **Meat Demand** = Ruminant + Pig + Poultry meat demand summed together (kept in Mt dry matter, same basis as Ruminant Meat production — not converted to fresh weight)
+- **Meat Demand per Capita** = Meat Demand ÷ Population, shown in kg DM/person/year
+- **NUE (Cropland)** on the new Others tab — Nitrogen Use Efficiency for cropland only (not pastures), shown as a %
+- **Population** on the Others tab, in millions of people
+- None of these four have historical comparison data yet
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - **Scenarios** are toggle switches, same as the chart tabs — turn on as many as you want to compare side by side, not just two. They lay themselves out into a grid that always fits your screen, however many are on

@@ -28,6 +28,21 @@ mif_var_map <- c(
   "Production|Crops|Sugar crops|+|Sugar cane"                                              = "Sugarcane Production",
   # Livestock production (raw in Mt DM)
   "Production|Livestock products|+|Ruminant meat"                                          = "Ruminant Meat",
+  # Meat demand, per species (Mt DM/yr) — summed into "Meat Demand" below.
+  # Kept in tDM deliberately (per project decision, 2026-08-04) — unlike
+  # Ruminant Meat *production* above, no DM->fresh-weight conversion.
+  "Demand|Food|Livestock products|+|Ruminant meat"                                         = "Ruminant Meat Demand",
+  "Demand|Food|Livestock products|+|Pig meat"                                              = "Pig Meat Demand",
+  "Demand|Food|Livestock products|+|Poultry meat"                                          = "Poultry Meat Demand",
+  # Population (million people) — used for Meat Demand per Capita above and
+  # directly on the Others tab.
+  "Population"                                                                             = "Population",
+  # Nitrogen Use Efficiency — Cropland only, per explicit project decision
+  # (Alex, 2026-08-04): more a proxy for biological N fixation, which is
+  # more about crops than pastures. Pasture Budget's own NUE complete
+  # variable exists in report.rds but is intentionally not used here; may be
+  # added later if the wider group decides to include it.
+  "Resources|Nitrogen|Cropland Budget|Nitrogen Use Efficiency complete"                    = "NUE (Cropland)",
   # Emissions – totals
   "Emissions|CO2|Land|+|Land-use Change"                                                   = "CO2 AFOLU",
   "Emissions|CH4|Land"                                                                     = "CH4 AFOLU",
@@ -123,6 +138,32 @@ process_scenario <- function(folder) {
 }
 
 df_magpie <- bind_rows(lapply(folders, process_scenario))
+
+# ── Livestock tab: Meat Demand (Ruminant + Pig + Poultry, tDM) ───────────────
+# Per explicit project decision (Alex, 2026-08-04): sum all 3 meat types
+# (not Ruminant alone) — provisional, may be split back out per-species if
+# the wider group decides otherwise. Kept in Mt DM/yr (report.rds's own
+# unit for these Demand variables) — no historical source yet.
+meat_demand <- df_magpie %>%
+  filter(type %in% c("Ruminant Meat Demand", "Pig Meat Demand", "Poultry Meat Demand")) %>%
+  group_by(folder, year) %>%
+  summarise(value = sum(value), unit = unit[1], .groups = "drop") %>%
+  mutate(type = "Meat Demand") %>%
+  select(folder, type, year, value, unit)
+df_magpie <- bind_rows(df_magpie, meat_demand)
+
+# ── Livestock tab: Meat Demand per Capita (kg DM/capita/yr) ──────────────────
+# Meat Demand (Mt DM/yr) / Population (million people) is already t DM per
+# person per year (Mega cancels Mega) — × 1000 for the more standard
+# kg/capita/yr reporting unit. Per explicit project decision (Alex,
+# 2026-08-04): divide by Population, keep the DM basis (no fresh-weight
+# conversion, same as Meat Demand itself).
+population <- df_magpie %>% filter(type == "Population") %>% select(folder, year, population = value)
+meat_demand_pc <- meat_demand %>%
+  inner_join(population, by = c("folder", "year")) %>%
+  mutate(value = value / population * 1000, type = "Meat Demand per Capita", unit = "kg DM/capita/yr") %>%
+  select(folder, type, year, value, unit)
+df_magpie <- bind_rows(df_magpie, meat_demand_pc)
 
 message("── MAgPIE data (rows per type x folder):")
 print(table(df_magpie$type, df_magpie$folder))
