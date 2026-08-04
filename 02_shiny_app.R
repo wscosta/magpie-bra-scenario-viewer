@@ -211,8 +211,11 @@ others_map <- list(
   # mif_var_map comment) — shown as a % (scale = 100) since that's the
   # standard way NUE is reported in the literature; report.rds's own value
   # is a plain ratio (Mt Nr/Mt Nr).
-  "NUE (Cropland)" = list(df_type = "NUE (Cropland)", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Efficiency (%)", scale = 100),
-  "Population"      = list(df_type = "Population", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Population (million people)", scale = 1)
+  "NUE (Cropland)"  = list(df_type = "NUE (Cropland)",  hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Efficiency (%)", scale = 100),
+  "Population"      = list(df_type = "Population",      hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Population (million people)", scale = 1),
+  # Sum of all 7 land classes' protected area (01_process_data.R) — no
+  # historical comparison source yet.
+  "Protected Area"  = list(df_type = "Protected Area",  hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Area (Mha)", scale = 1)
 )
 
 # Keep only classes whose df_type is present in df_magpie

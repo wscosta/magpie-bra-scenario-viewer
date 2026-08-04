@@ -111,6 +111,23 @@ luc_net_change_map <- setNames(paste0("LUC_NET|", LUC_CLASSES),
                                sapply(LUC_CLASSES, luc_net_change_var))
 mif_var_map <- c(mif_var_map, luc_net_change_map)
 
+# ── Others tab: Protected Area (sum of all 7 land classes, million ha) ───────
+# `Resources|Land Cover Conserved|{class}|+|Protected` — same 7 classes as
+# LUC_CLASSES, summed into one "Protected Area" total (project decision,
+# Alex, 2026-08-04). No historical comparison yet.
+protected_area_var <- function(class) {
+  if (class %in% c("Primary Forest", "Secondary Forest")) {
+    paste0("Resources|Land Cover Conserved|Forest|Natural Forest|", class, "|+|Protected")
+  } else if (class == "Planted Forest") {
+    "Resources|Land Cover Conserved|Forest|Planted Forest|+|Protected"
+  } else {
+    paste0("Resources|Land Cover Conserved|", class, "|+|Protected")
+  }
+}
+protected_area_map <- setNames(paste0(LUC_CLASSES, " Protected"),
+                               sapply(LUC_CLASSES, protected_area_var))
+mif_var_map <- c(mif_var_map, protected_area_map)
+
 # ── Scan output/ for scenarios ────────────────────────────────────────────────
 folders <- list.dirs(output_dir, recursive = FALSE, full.names = FALSE)
 folders <- folders[file.exists(file.path(output_dir, folders, "report.rds"))]
@@ -158,6 +175,15 @@ meat_demand_pc <- meat_demand %>%
   mutate(value = value / population * 1000, type = "Meat Demand per Capita", unit = "kg DM/capita/yr") %>%
   select(folder, type, year, value, unit)
 df_magpie <- bind_rows(df_magpie, meat_demand_pc)
+
+# ── Others tab: Protected Area (sum of the 7 protected_area_map types) ───────
+protected_area <- df_magpie %>%
+  filter(type %in% paste0(LUC_CLASSES, " Protected")) %>%
+  group_by(folder, year) %>%
+  summarise(value = sum(value), unit = unit[1], .groups = "drop") %>%
+  mutate(type = "Protected Area") %>%
+  select(folder, type, year, value, unit)
+df_magpie <- bind_rows(df_magpie, protected_area)
 
 message("── MAgPIE data (rows per type x folder):")
 print(table(df_magpie$type, df_magpie$folder))

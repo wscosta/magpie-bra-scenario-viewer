@@ -13,7 +13,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production, plus total meat demand (Ruminant + Pig + Poultry) and meat demand per capita |
-| 📋 **Others** | Miscellaneous indicators that don't fit an existing tab — Nitrogen Use Efficiency (Cropland) and Population |
+| 📋 **Others** | Miscellaneous indicators that don't fit an existing tab — Nitrogen Use Efficiency (Cropland), Population and Protected Area |
 | 🌍 **Land Use Maps** | Compare any number of scenarios side by side at 0.5° cell resolution across Brazil, plus historical layers from IBGE (Cropland) and MapBiomas Collection 10 (all 30 land-cover classes) |
 | 🌱 **Crop Maps** | Soybean, Maize, Sugarcane, Rice, Beans and Cassava harvested area maps (rainfed + irrigated) derived from crop share × cropland area, plus historical crop-area layers from IBGE (all 6 crops) and MapBiomas Collection 10 (Soybean, Rice and Sugarcane) |
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
@@ -47,7 +47,8 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 - **Meat Demand per Capita** = Meat Demand ÷ Population, shown in kg DM/person/year
 - **NUE (Cropland)** on the new Others tab — Nitrogen Use Efficiency for cropland only (not pastures), shown as a %
 - **Population** on the Others tab, in millions of people
-- None of these four have historical comparison data yet
+- **Protected Area** on the Others tab — sum of protected area across all 7 land classes, in Mha
+- None of these five have historical comparison data yet
 
 ### 🌍 Land Use Maps, 🪓 Deforestation Maps & 🌱 Crop Maps highlights
 - **Scenarios** are toggle switches, same as the chart tabs — turn on as many as you want to compare side by side, not just two. They lay themselves out into a grid that always fits your screen, however many are on
