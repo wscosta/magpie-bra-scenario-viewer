@@ -198,7 +198,7 @@ livestock_map <- list(
   "Ruminant Meat" = list(df_type = "Ruminant Meat", hist_type = "Ruminant Meat", hist_source = "FAOSTAT", has_hist = TRUE, y_label = "Production (Mt)", scale = 1/(1-0.5)),
   # Meat Demand = Ruminant + Pig + Poultry (01_process_data.R), kept in Mt DM
   # (no fresh-weight conversion, unlike Ruminant Meat production above) —
-  # explicit project decision, 2026-08-04. No historical source yet.
+  # explicit project decision. No historical source yet.
   "Meat Demand" = list(df_type = "Meat Demand", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Demand (Mt DM)", scale = 1),
   # Meat Demand / Population, already converted to kg DM/capita/yr in
   # 01_process_data.R — scale = 1 here, no further conversion needed.
