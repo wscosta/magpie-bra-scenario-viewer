@@ -194,22 +194,48 @@ emiss_map <- list(
 # 01_process_data.R's mif_var_map) — used by the Crops tab's (i) hover
 # tooltip; Yield has no single source variable (it's Production ÷ Area), see
 # crop_var_tooltip_text().
+# has_hist: FALSE skips the "Historical" row/trace and the Relative
+# Difference panel entirely (same has_hist convention as landuse_map etc.)
 crops_cfg <- list(
   "Soybean"   = list(area_df = "Soybean Area",   prod_df = "Soybean Production",
-                     hist_source = "IBGE", moisture = 0.13,
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.13,
                      rainfed = "soybean.rainfed",     irrigated = "soybean.irrigated",
                      area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Oil crops|+|Soybean",
                      prod_variable = "Production|Crops|Oil crops|+|Soybean"),
   "Maize"     = list(area_df = "Maize Area",     prod_df = "Maize Production",
-                     hist_source = "IBGE", moisture = 0.15,
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.15,
                      rainfed = "maiz.rainfed",         irrigated = "maiz.irrigated",
                      area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Cereals|+|Maize",
                      prod_variable = "Production|Crops|Cereals|+|Maize"),
   "Sugarcane" = list(area_df = "Sugarcane Area", prod_df = "Sugarcane Production",
-                     hist_source = "IBGE", moisture = 0.5,
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.5,
                      rainfed = "sugr_cane.rainfed",    irrigated = "sugr_cane.irrigated",
                      area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Sugar crops|+|Sugar cane",
-                     prod_variable = "Production|Crops|Sugar crops|+|Sugar cane")
+                     prod_variable = "Production|Crops|Sugar crops|+|Sugar cane"),
+  # moisture = 0.11 (IPCC 2006 Guidelines Vol.4 Ch.11, Table 11.2: dry matter
+  # fraction of harvested product = 0.89 for rice, i.e. moisture = 1 - 0.89)
+  # converts Production from DM to fresh/product weight (t), same formula as
+  # Soybean/Maize/Sugarcane above.
+  "Rice"      = list(area_df = "Rice Area",      prod_df = "Rice Production",
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.11,
+                     rainfed = "rice_pro.rainfed",     irrigated = "rice_pro.irrigated",
+                     area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Cereals|+|Rice",
+                     prod_variable = "Production|Crops|Cereals|+|Rice"),
+  # moisture = 0.10 (IPCC Table 11.2, "Dry bean" row: DRY = 0.90).
+  "Beans"     = list(area_df = "Beans Area",     prod_df = "Beans Production",
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.10,
+                     rainfed = "puls_pro.rainfed",     irrigated = "puls_pro.irrigated",
+                     area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Other crops|+|Pulses",
+                     prod_variable = "Production|Crops|Other crops|+|Pulses"),
+  # moisture = 0.78 (IPCC Table 11.2 has no dedicated Cassava row; its own
+  # text (p.11.14) groups "root and tuber crops (e.g., potato, sweet potato,
+  # cassava)" under the table's "Tubers" row, DRY = 0.22, footnoted "Modelled
+  # after potatoes" — closest available IPCC category, not an exact match).
+  "Cassava"   = list(area_df = "Cassava Area",   prod_df = "Cassava Production",
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.78,
+                     rainfed = "cassav_sp.rainfed",    irrigated = "cassav_sp.irrigated",
+                     area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Other crops|+|Tropical roots",
+                     prod_variable = "Production|Crops|Other crops|+|Tropical roots")
 )
 
 # Crops tab's (i) hover tooltip text — Area/Production map straight to a
@@ -793,12 +819,14 @@ make_crops_plot <- function(crop_name, indicator, folders, x_max, y_range, chart
     p   <- add_hist_trace(p, hist_data, hn, chart_type, hov)
   }
 
-  base_layout(p, paste0(crop_name, " ", indicator, ": MAgPIE vs ", cfg$hist_source),
-              x_max = x_max, y_range = y_range, y_label = y_label,
+  title <- if (cfg$has_hist) paste0(crop_name, " ", indicator, ": MAgPIE vs ", cfg$hist_source)
+            else paste0(crop_name, " ", indicator, ": MAgPIE output")
+  base_layout(p, title, x_max = x_max, y_range = y_range, y_label = y_label,
               barmode = if (chart_type == "Bar chart") "group" else NULL)
 }
 
 make_crops_tbl <- function(crop_name, indicator, folders, x_max) {
+  cfg   <- crops_cfg[[crop_name]]
   years <- seq(1995, x_max, 5)
   rows  <- list()
   for (s in folders) {
@@ -806,6 +834,11 @@ make_crops_tbl <- function(crop_name, indicator, folders, x_max) {
     rows[[s]] <- sapply(years, function(y) {
       v <- dat$value[dat$year == y]; if (length(v) == 0) NA_real_ else v[1]
     })
+  }
+  if (!cfg$has_hist) {
+    df <- as.data.frame(do.call(rbind, rows))
+    colnames(df) <- as.character(years)
+    return(cbind(` ` = rownames(df), df, stringsAsFactors = FALSE))
   }
   hd <- get_crop_hist(crop_name, indicator, min(x_max, 2020))
   rows[["Historical"]] <- sapply(years, function(y) {
@@ -1632,6 +1665,7 @@ make_crops_server <- function(input, output, session) {
   output$cr_ui <- renderUI({
     calib      <- isTRUE(input$cr_years)
     biomes     <- region_r() == "Biomes"
+    cfg        <- crops_cfg[[crop_r()]]
     tbl_title  <- paste0(crop_r(), " (", y_label_r(), ")")
     dl         <- downloadButton("cr_dl", "CSV",
                                  style = "padding:2px 8px; font-size:11px; height:24px; line-height:20px;")
@@ -1654,7 +1688,7 @@ make_crops_server <- function(input, output, session) {
       return(tagList(grid, fluidRow(column(12, tbl_block))))
     }
 
-    right_col <- if (calib) {
+    right_col <- if (calib && cfg$has_hist) {
       tagList(
         tbl_block,
         strong("Relative Difference vs Historical (%)"),

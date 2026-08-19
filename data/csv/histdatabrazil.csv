@@ -52,13 +52,13 @@ Sugarcane Area,IBGE,2000,4.88,million ha
 Sugarcane Area,IBGE,2005,5.82,million ha
 Sugarcane Area,IBGE,2010,9.16,million ha
 Sugarcane Area,IBGE,2015,10.18,million ha
-Sugarcane Area,IBGE,2020,10,million ha
+Sugarcane Area,IBGE,2020,10.01,million ha
 Soybean Production,IBGE,1995,25.68,million tonnes
 Soybean Production,IBGE,2000,32.82,million tonnes
 Soybean Production,IBGE,2005,51.18,million tonnes
 Soybean Production,IBGE,2010,68.76,million tonnes
 Soybean Production,IBGE,2015,97.46,million tonnes
-Soybean Production,IBGE,2020,121.82,million tonnes
+Soybean Production,IBGE,2020,121.80,million tonnes
 Maize Production,IBGE,1995,36.27,million tonnes
 Maize Production,IBGE,2000,32.32,million tonnes
 Maize Production,IBGE,2005,35.11,million tonnes
@@ -227,3 +227,39 @@ Forestry,Mapbiomas,2005,4.729222530,million ha
 Forestry,Mapbiomas,2010,6.564543955,million ha
 Forestry,Mapbiomas,2015,8.604315046,million ha
 Forestry,Mapbiomas,2020,9.416315109,million ha
+Rice Area,IBGE,1995,4.42,million ha
+Rice Area,IBGE,2000,3.70,million ha
+Rice Area,IBGE,2005,4.00,million ha
+Rice Area,IBGE,2010,2.78,million ha
+Rice Area,IBGE,2015,2.16,million ha
+Rice Area,IBGE,2020,1.68,million ha
+Beans Area,IBGE,1995,5.37,million ha
+Beans Area,IBGE,2000,4.44,million ha
+Beans Area,IBGE,2005,3.97,million ha
+Beans Area,IBGE,2010,3.66,million ha
+Beans Area,IBGE,2015,3.13,million ha
+Beans Area,IBGE,2020,2.77,million ha
+Cassava Area,IBGE,1995,2.01,million ha
+Cassava Area,IBGE,2000,1.74,million ha
+Cassava Area,IBGE,2005,1.93,million ha
+Cassava Area,IBGE,2010,1.82,million ha
+Cassava Area,IBGE,2015,1.54,million ha
+Cassava Area,IBGE,2020,1.23,million ha
+Rice Production,IBGE,1995,11.23,million tonnes
+Rice Production,IBGE,2000,11.13,million tonnes
+Rice Production,IBGE,2005,13.19,million tonnes
+Rice Production,IBGE,2010,11.24,million tonnes
+Rice Production,IBGE,2015,12.30,million tonnes
+Rice Production,IBGE,2020,11.09,million tonnes
+Beans Production,IBGE,1995,2.95,million tonnes
+Beans Production,IBGE,2000,3.06,million tonnes
+Beans Production,IBGE,2005,3.02,million tonnes
+Beans Production,IBGE,2010,3.16,million tonnes
+Beans Production,IBGE,2015,3.09,million tonnes
+Beans Production,IBGE,2020,3.04,million tonnes
+Cassava Production,IBGE,1995,25.42,million tonnes
+Cassava Production,IBGE,2000,23.04,million tonnes
+Cassava Production,IBGE,2005,25.87,million tonnes
+Cassava Production,IBGE,2010,24.97,million tonnes
+Cassava Production,IBGE,2015,23.06,million tonnes
+Cassava Production,IBGE,2020,18.20,million tonnes

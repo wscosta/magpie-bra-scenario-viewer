@@ -21,10 +21,16 @@ mif_var_map <- c(
   "Resources|Land Cover|Cropland|Croparea|Crops|Oil crops|+|Soybean"                       = "Soybean Area",
   "Resources|Land Cover|Cropland|Croparea|Crops|Cereals|+|Maize"                           = "Maize Area",
   "Resources|Land Cover|Cropland|Croparea|Crops|Sugar crops|+|Sugar cane"                  = "Sugarcane Area",
+  "Resources|Land Cover|Cropland|Croparea|Crops|Cereals|+|Rice"                            = "Rice Area",
+  "Resources|Land Cover|Cropland|Croparea|Crops|Other crops|+|Pulses"                      = "Beans Area",
+  "Resources|Land Cover|Cropland|Croparea|Crops|Other crops|+|Tropical roots"              = "Cassava Area",
   # Crop production (raw in Mt DM; scale to fresh weight applied in app config)
   "Production|Crops|Oil crops|+|Soybean"                                                   = "Soybean Production",
   "Production|Crops|Cereals|+|Maize"                                                       = "Maize Production",
   "Production|Crops|Sugar crops|+|Sugar cane"                                              = "Sugarcane Production",
+  "Production|Crops|Cereals|+|Rice"                                                        = "Rice Production",
+  "Production|Crops|Other crops|+|Pulses"                                                  = "Beans Production",
+  "Production|Crops|Other crops|+|Tropical roots"                                          = "Cassava Production",
   # Livestock production (raw in Mt DM)
   "Production|Livestock products|+|Ruminant meat"                                          = "Ruminant Meat",
   # Meat demand, per species (Mt DM/yr) — summed into "Meat Demand" below.
