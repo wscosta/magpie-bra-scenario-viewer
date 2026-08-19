@@ -59,7 +59,24 @@ mif_var_map <- c(
   "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Manure applied to Croplands"       = "N2O Manure Applied to Croplands",
   "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Pasture"                           = "N2O Pasture",
   "Emissions|N2O|Land|Peatland|+|Managed"                                                  = "N2O Peatland",
-  "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss"          = "N2O Soil Organic Matter Loss"
+  "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss"          = "N2O Soil Organic Matter Loss",
+  # Emissions – CO2-equivalent view (AR6 GWP-100), Emissions tab's Gas
+  # selector. report.rds already provides these precomputed, so read them
+  # directly rather than multiplying the raw values above by a constant.
+  "Emissions|CH4_GWP100AR6|Land"                                                           = "CH4 AFOLU CO2eq",
+  "Emissions|N2O_GWP100AR6|Land"                                                           = "N2O AFOLU CO2eq",
+  "Emissions|CH4_GWP100AR6|Land|Agriculture|+|Enteric fermentation"                        = "CH4 Enteric Fermentation CO2eq",
+  "Emissions|CH4_GWP100AR6|Land|Agriculture|+|Rice"                                        = "CH4 Rice CO2eq",
+  "Emissions|CH4_GWP100AR6|Land|Agriculture|+|Animal waste management"                     = "CH4 Animal Waste Management CO2eq",
+  "Emissions|CH4_GWP100AR6|Land|Biomass Burning|+|Burning of Crop Residues"               = "CH4 Burning of Crop Residues CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Agriculture|+|Animal Waste Management"                     = "N2O Animal Waste Management CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Biomass Burning|+|Burning of Crop Residues"               = "N2O Burning of Crop Residues CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Decay of Crop Residues"  = "N2O Decay of Crop Residues CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Inorganic Fertilizers"   = "N2O Inorganic Fertilizers CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Manure applied to Croplands" = "N2O Manure Applied to Croplands CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Pasture"                 = "N2O Pasture CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Peatland|+|Managed"                                        = "N2O Peatland CO2eq",
+  "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss" = "N2O Soil Organic Matter Loss CO2eq"
 )
 
 # ── Land Use Change tab: full land-transition matrix (Mha/yr) ────────────────

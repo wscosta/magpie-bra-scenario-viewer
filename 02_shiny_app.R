@@ -168,25 +168,94 @@ biome_code_map <- list(
   "Urban"                   = "urban"
 )
 
+# AR6 GWP-100 factors (IPCC AR6 WG1 Ch.7, Table 7.15): N2O = 273; CH4 = 27.2
+# (non-fossil/biogenic value — agricultural CH4 sources here are all
+# biogenic, not the fossil 29.8), rounded to 27. Used only to scale the
+# *historical* SEEG13 trace (see apply_gas_view() below) — the *modelled*
+# series instead reads report.rds's own precomputed CH4_GWP100AR6/
+# N2O_GWP100AR6 variables directly (df_type_co2eq, below), which is more
+# accurate than a flat multiply: cross-checked empirically that every
+# individual emission-source leaf variable's GWP100AR6 value is EXACTLY
+# raw x 27 (CH4) or x 273 (N2O) at every period, but the two AFOLU *parent*
+# aggregates (CH4 AFOLU, N2O AFOLU) come out very slightly off a flat
+# multiply (N2O AFOLU: 274.5-276.4x depending on period, not a clean 273x) —
+# presumably some sub-component (e.g. indirect N2O) aggregates slightly
+# differently. Reading MAgPIE's own variable sidesteps needing to know why.
+GWP_AR6_CH4 <- 27
+GWP_AR6_N2O <- 273
+
+# Gas selector (tab_sidebar_ui show_gas, Emissions tab only) — radioButtons,
+# not a toggle switch: unlike this app's other binary sidebar controls, the
+# two choices here are both meaningful, named states (not an ON/OFF with an
+# implied default), so a switch's single "labels only the ON state" idiom
+# didn't read clearly. CO2 AFOLU has nothing to convert, so it gets a single
+# locked choice; CH4/N2O classes get "CO₂ (t) GWP-AR6" (default) plus their
+# own native-gas choice.
+GAS_CO2EQ_LABEL <- "CO₂ (t) GWP-AR6"
+
+gas_choices_for <- function(cfg) {
+  if (is.null(cfg$df_type_co2eq)) return(GAS_CO2EQ_LABEL)
+  native_label <- if (startsWith(cfg$df_type, "CH4")) "CH₄ (t)" else "N₂O (t)"
+  c(GAS_CO2EQ_LABEL, native_label)
+}
+
+# Swaps a CH4/N2O emiss_map entry's df_type/variable/scale/y_label over to
+# its CO2-equivalent view (and rescales the historical trace by the same
+# AR6 GWP-100 factor via hist_scale, since SEEG13's raw CH4/N2O mass is
+# still directly convertible by that same physical constant) whenever `gas`
+# is the CO2eq choice (or NULL/unset, e.g. session start before the Gas
+# input exists) — a no-op for CO2 AFOLU (no df_type_co2eq field) and for any
+# tmap not carrying that field at all (every non-Emissions tab). Requesting
+# the native gas explicitly (gas == "CH₄ (t)"/"N₂O (t)") returns cfg as-is.
+apply_gas_view <- function(cfg, gas) {
+  if (is.null(cfg$df_type_co2eq) || is.null(gas) || gas == GAS_CO2EQ_LABEL) {
+    if (!is.null(cfg$df_type_co2eq)) {
+      cfg$df_type    <- cfg$df_type_co2eq
+      cfg$variable   <- cfg$variable_co2eq
+      cfg$scale      <- 1
+      cfg$hist_scale <- cfg$gwp_factor
+      cfg$y_label    <- "Mt CO₂eq/yr"
+    }
+    return(cfg)
+  }
+  cfg
+}
+
 # Emissions – display names use Unicode subscripts (₂ = ₂, ₄ = ₄)
 # df_type holds the ASCII name stored in df_magpie
-# CO2: Mt → Gt (÷1000); AWM/BCR/Peatland/SOML: Mt → kt (×1000)
+# CO2: Mt → Gt (÷1000); AWM/BCR/Peatland/SOML: Mt → kt (×1000) — native-gas
+# view only; CO2-equivalent view (df_type_co2eq/gwp_factor, apply_gas_view())
+# always uses a flat Mt CO2eq/yr scale regardless of native magnitude.
 emiss_map <- list(
   "CO₂ AFOLU"                         = list(df_type = "CO2 AFOLU",                    hist_type = "CO2 AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Gt CO₂/yr",  scale = 1/1000, hist_scale = 1/1000, year_min = 2000L, zero_line = TRUE, variable = "Emissions|CO2|Land|+|Land-use Change"),
-  "CH₄ AFOLU"                         = list(df_type = "CH4 AFOLU",                    hist_type = "CH4 AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land"),
-  "N₂O AFOLU"                         = list(df_type = "N2O AFOLU",                    hist_type = "N2O AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land"),
-  "CH₄ Enteric Fermentation"          = list(df_type = "CH4 Enteric Fermentation",     hist_type = "CH4 Enteric Fermentation",     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Enteric fermentation"),
-  "CH₄ Rice"                          = list(df_type = "CH4 Rice",                     hist_type = "CH4 Rice",                     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Rice"),
-  "CH₄ Animal Waste Management"       = list(df_type = "CH4 Animal Waste Management",  hist_type = "CH4 Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt CH₄/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|CH4|Land|Agriculture|+|Animal waste management"),
-  "CH₄ Burning of Crop Residues"      = list(df_type = "CH4 Burning of Crop Residues", hist_type = "CH4 Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Biomass Burning|+|Burning of Crop Residues"),
-  "N₂O Animal Waste Management"       = list(df_type = "N2O Animal Waste Management",  hist_type = "N2O Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Agriculture|+|Animal Waste Management"),
-  "N₂O Burning of Crop Residues"      = list(df_type = "N2O Burning of Crop Residues", hist_type = "N2O Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Biomass Burning|+|Burning of Crop Residues"),
-  "N₂O Decay of Crop Residues"        = list(df_type = "N2O Decay of Crop Residues",   hist_type = "N2O Decay of Crop Residues",   hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Decay of Crop Residues"),
-  "N₂O Inorganic Fertilizers"         = list(df_type = "N2O Inorganic Fertilizers",    hist_type = "N2O Inorganic Fertilizers",    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Inorganic Fertilizers"),
-  "N₂O Manure Applied to Croplands"   = list(df_type = "N2O Manure Applied to Croplands", hist_type = "N2O Manure Applied to Croplands", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr", scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Manure applied to Croplands"),
-  "N₂O Pasture"                       = list(df_type = "N2O Pasture",                  hist_type = "N2O Pasture",                  hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Pasture"),
-  "N₂O Peatland"                      = list(df_type = "N2O Peatland",                 hist_type = "N2O Peatland",                 hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Peatland|+|Managed"),
-  "N₂O Soil Organic Matter Loss"      = list(df_type = "N2O Soil Organic Matter Loss", hist_type = "N2O Soil Organic Matter Loss", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss")
+  "CH₄ AFOLU"                         = list(df_type = "CH4 AFOLU",                    hist_type = "CH4 AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land",
+                                             df_type_co2eq = "CH4 AFOLU CO2eq", variable_co2eq = "Emissions|CH4_GWP100AR6|Land", gwp_factor = GWP_AR6_CH4),
+  "N₂O AFOLU"                         = list(df_type = "N2O AFOLU",                    hist_type = "N2O AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land",
+                                             df_type_co2eq = "N2O AFOLU CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land", gwp_factor = GWP_AR6_N2O),
+  "CH₄ Enteric Fermentation"          = list(df_type = "CH4 Enteric Fermentation",     hist_type = "CH4 Enteric Fermentation",     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Enteric fermentation",
+                                             df_type_co2eq = "CH4 Enteric Fermentation CO2eq", variable_co2eq = "Emissions|CH4_GWP100AR6|Land|Agriculture|+|Enteric fermentation", gwp_factor = GWP_AR6_CH4),
+  "CH₄ Rice"                          = list(df_type = "CH4 Rice",                     hist_type = "CH4 Rice",                     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Rice",
+                                             df_type_co2eq = "CH4 Rice CO2eq", variable_co2eq = "Emissions|CH4_GWP100AR6|Land|Agriculture|+|Rice", gwp_factor = GWP_AR6_CH4),
+  "CH₄ Animal Waste Management"       = list(df_type = "CH4 Animal Waste Management",  hist_type = "CH4 Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt CH₄/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|CH4|Land|Agriculture|+|Animal waste management",
+                                             df_type_co2eq = "CH4 Animal Waste Management CO2eq", variable_co2eq = "Emissions|CH4_GWP100AR6|Land|Agriculture|+|Animal waste management", gwp_factor = GWP_AR6_CH4),
+  "CH₄ Burning of Crop Residues"      = list(df_type = "CH4 Burning of Crop Residues", hist_type = "CH4 Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Biomass Burning|+|Burning of Crop Residues",
+                                             df_type_co2eq = "CH4 Burning of Crop Residues CO2eq", variable_co2eq = "Emissions|CH4_GWP100AR6|Land|Biomass Burning|+|Burning of Crop Residues", gwp_factor = GWP_AR6_CH4),
+  "N₂O Animal Waste Management"       = list(df_type = "N2O Animal Waste Management",  hist_type = "N2O Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Agriculture|+|Animal Waste Management",
+                                             df_type_co2eq = "N2O Animal Waste Management CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Agriculture|+|Animal Waste Management", gwp_factor = GWP_AR6_N2O),
+  "N₂O Burning of Crop Residues"      = list(df_type = "N2O Burning of Crop Residues", hist_type = "N2O Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Biomass Burning|+|Burning of Crop Residues",
+                                             df_type_co2eq = "N2O Burning of Crop Residues CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Biomass Burning|+|Burning of Crop Residues", gwp_factor = GWP_AR6_N2O),
+  "N₂O Decay of Crop Residues"        = list(df_type = "N2O Decay of Crop Residues",   hist_type = "N2O Decay of Crop Residues",   hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Decay of Crop Residues",
+                                             df_type_co2eq = "N2O Decay of Crop Residues CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Decay of Crop Residues", gwp_factor = GWP_AR6_N2O),
+  "N₂O Inorganic Fertilizers"         = list(df_type = "N2O Inorganic Fertilizers",    hist_type = "N2O Inorganic Fertilizers",    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Inorganic Fertilizers",
+                                             df_type_co2eq = "N2O Inorganic Fertilizers CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Inorganic Fertilizers", gwp_factor = GWP_AR6_N2O),
+  "N₂O Manure Applied to Croplands"   = list(df_type = "N2O Manure Applied to Croplands", hist_type = "N2O Manure Applied to Croplands", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr", scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Manure applied to Croplands",
+                                             df_type_co2eq = "N2O Manure Applied to Croplands CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Manure applied to Croplands", gwp_factor = GWP_AR6_N2O),
+  "N₂O Pasture"                       = list(df_type = "N2O Pasture",                  hist_type = "N2O Pasture",                  hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Pasture",
+                                             df_type_co2eq = "N2O Pasture CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Pasture", gwp_factor = GWP_AR6_N2O),
+  "N₂O Peatland"                      = list(df_type = "N2O Peatland",                 hist_type = "N2O Peatland",                 hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Peatland|+|Managed",
+                                             df_type_co2eq = "N2O Peatland CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Peatland|+|Managed", gwp_factor = GWP_AR6_N2O),
+  "N₂O Soil Organic Matter Loss"      = list(df_type = "N2O Soil Organic Matter Loss", hist_type = "N2O Soil Organic Matter Loss", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss",
+                                             df_type_co2eq = "N2O Soil Organic Matter Loss CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss", gwp_factor = GWP_AR6_N2O)
 )
 
 # Crops: per-crop config (area + production); Yield computed as prod/area in t/ha
@@ -898,7 +967,7 @@ make_scenario_legend_html <- function(folders) {
 }
 
 tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(tmap)[1],
-                          show_region = FALSE, show_var_info = FALSE) {
+                          show_region = FALSE, show_var_info = FALSE, show_gas = FALSE) {
   tagList(
     scenario_switches_ui(id),
     if (show_var_info)
@@ -912,6 +981,10 @@ tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(t
       ),
     selectInput(paste0(id, "_class"), if (show_var_info) NULL else class_label,
                 choices = names(tmap), selected = default),
+    if (show_gas)
+      radioButtons(paste0(id, "_gas"), "Gas",
+                  choices = gas_choices_for(tmap[[default]]),
+                  selected = GAS_CO2EQ_LABEL),
     div(class = "years-group",
         tags$label("Years", class = "control-label"),
         input_switch(paste0(id, "_years"), "Calibration Only", value = FALSE)),
@@ -940,20 +1013,37 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
   x_max_r   <- reactive({ if (isTRUE(input[[paste0(id_, "_years")]])) 2020L else 2050L })
   folders_r <- reactive(get_selected_scenarios_r(input, id_))
   class_r   <- reactive(input[[paste0(id_, "_class")]])
-  cfg_r     <- reactive(tmap_[[class_r()]])
+  # Only the Emissions tab has a "_gas" input (tab_sidebar_ui show_gas); NULL
+  # for every other tab, which apply_gas_view() already treats as "leave cfg
+  # untouched" since those tmaps' entries never carry df_type_co2eq anyway.
+  gas_r     <- reactive(input[[paste0(id_, "_gas")]])
+  cfg_r     <- reactive(apply_gas_view(tmap_[[class_r()]], gas_r()))
   y_range_r <- reactive(calc_y_range_all(cfg_r(), folders_r(), x_max_r(),
                                          isTRUE(input[[paste0(id_, "_zero")]])))
   # "Country" unless a Region control exists for this tab (see tab_sidebar_ui show_region)
   region_r  <- reactive(if (isTRUE(input[[paste0(id_, "_region")]])) "Biomes" else "Country")
 
-  # Update the (i) hover tooltip's report.rds variable name when the class
-  # changes — every tmap used with show_var_info = TRUE (Land Use, Emissions,
-  # Livestock, Others) carries a `variable` field; tabs without one (none
-  # currently use tab_sidebar_ui without it, but the guard is cheap) no-op.
-  observeEvent(class_r(), {
+  # Update the (i) hover tooltip's report.rds variable name when the class OR
+  # gas view changes — every tmap used with show_var_info = TRUE (Land Use,
+  # Emissions, Livestock, Others) carries a `variable` field; tabs without one
+  # (none currently use tab_sidebar_ui without it, but the guard is cheap)
+  # no-op. cfg_r() already reflects the swapped `variable_co2eq` when relevant.
+  observeEvent(list(class_r(), gas_r()), {
     if (!is.null(cfg_r()$variable))
       update_tooltip(paste0(id_, "_var_tooltip"),
                      var_tooltip_text(cfg_r()$variable), session = session)
+  }, ignoreInit = TRUE)
+
+  # Gas radio's available choices depend on which Emission Class is selected
+  # (CO2/CH4/N2O) — reset to the CO2-equivalent default every time the class
+  # changes, mirroring the region-switch auto-reset pattern above. No-op for
+  # tabs without a "_gas" input (gas_choices_for() only branches on
+  # cfg$df_type_co2eq, which only emiss_map entries carry).
+  observeEvent(class_r(), {
+    if (paste0(id_, "_gas") %in% names(input))
+      updateRadioButtons(session, paste0(id_, "_gas"),
+                         choices = gas_choices_for(tmap_[[class_r()]]),
+                         selected = GAS_CO2EQ_LABEL)
   }, ignoreInit = TRUE)
 
   # Auto-uncheck "start at zero" when variable can be negative (zero_line = TRUE)
@@ -3862,7 +3952,7 @@ ui <- page_navbar(
                    uiOutput("luc_grid"))),
 
   nav_panel(HTML("&#x1F4A8; Emissions"),
-    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("em", emiss_map, "Emission Class", show_var_info = TRUE)),
+    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("em", emiss_map, "Emission Class", show_var_info = TRUE, show_gas = TRUE)),
                    uiOutput("em_ui"))),
 
   nav_panel(HTML("&#x1F33E; Crops"),
