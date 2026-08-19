@@ -130,15 +130,25 @@ chart_type_ui <- function(id, input_suffix = "_chart", choices = CHART_TYPE_CHOI
 # df_type : name as stored in df_magpie (ASCII)
 # hist_type: name in histdatabrazil.csv
 # scale   : factor applied to raw MAgPIE values (unit conversion)
+# variable: exact report.rds MIF variable name (mirrors 01_process_data.R's
+#           mif_var_map, kept in sync by hand) — only landuse_map carries this
+#           field for now, used by the Land Use tab's (i) hover tooltip.
 
 landuse_map <- list(
-  "Forest"                  = list(df_type = "Forest",                  hist_type = "Forest",                  hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1),
-  "Primary Forest"          = list(df_type = "Primary Forest",          hist_type = NA,                        hist_source = NA,           has_hist = FALSE, y_label = "Area (Mha)",      scale = 1),
-  "Secondary Forest"        = list(df_type = "Secondary Forest",        hist_type = "Secondary Forest",        hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1),
-  "Cropland"                = list(df_type = "Cropland",                hist_type = "Cropland",                hist_source = "IBGE",      has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1),
-  "Pastures and Rangelands" = list(df_type = "Pastures and Rangelands", hist_type = "Pastures and Rangelands", hist_source = "LAPIG",     has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1),
-  "Other Land"              = list(df_type = "Other Land",              hist_type = "Other Land",              hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1),
-  "Urban"                   = list(df_type = "Urban",                   hist_type = "Urban",                   hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1)
+  "Forest"                  = list(df_type = "Forest",                  hist_type = "Forest",                  hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Forest"),
+  "Primary Forest"          = list(df_type = "Primary Forest",          hist_type = NA,                        hist_source = NA,           has_hist = FALSE, y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Primary Forest"),
+  "Secondary Forest"        = list(df_type = "Secondary Forest",        hist_type = "Secondary Forest",        hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Secondary Forest"),
+  # Planted forest stock (df_magpie "Planted Forest", already parsed in
+  # 01_process_data.R for the LUC tab). Historical: Mapbiomas' "Agropecuária
+  # > Silvicultura" row (auxiliary/Série temporal de Cobertura Coverage 30m
+  # por classe 19852025.csv, in ha) converted to million ha and appended to
+  # histdatabrazil.csv for the 6 calibration years (1995-2020), matching
+  # every other Mapbiomas-sourced class's year range.
+  "Forestry"                = list(df_type = "Planted Forest",          hist_type = "Forestry",                hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|+|Planted Forest"),
+  "Cropland"                = list(df_type = "Cropland",                hist_type = "Cropland",                hist_source = "IBGE",      has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Cropland"),
+  "Pastures and Rangelands" = list(df_type = "Pastures and Rangelands", hist_type = "Pastures and Rangelands", hist_source = "LAPIG",     has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Pastures and Rangelands"),
+  "Other Land"              = list(df_type = "Other Land",              hist_type = "Other Land",              hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Other Land"),
+  "Urban"                   = list(df_type = "Urban",                   hist_type = "Urban",                   hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Urban Area")
 )
 
 # Land Use display class → cell.land_0.5.mz element code(s), for the Region =
@@ -149,6 +159,7 @@ biome_code_map <- list(
   "Forest"                  = c("primforest", "secdforest", "forestry"),
   "Primary Forest"          = "primforest",
   "Secondary Forest"        = "secdforest",
+  "Forestry"                = "forestry",
   "Cropland"                = "crop",
   "Pastures and Rangelands" = "past",
   "Other Land"              = "other",
@@ -159,50 +170,68 @@ biome_code_map <- list(
 # df_type holds the ASCII name stored in df_magpie
 # CO2: Mt → Gt (÷1000); AWM/BCR/Peatland/SOML: Mt → kt (×1000)
 emiss_map <- list(
-  "CO₂ AFOLU"                         = list(df_type = "CO2 AFOLU",                    hist_type = "CO2 AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Gt CO₂/yr",  scale = 1/1000, hist_scale = 1/1000, year_min = 2000L, zero_line = TRUE),
-  "CH₄ AFOLU"                         = list(df_type = "CH4 AFOLU",                    hist_type = "CH4 AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1),
-  "N₂O AFOLU"                         = list(df_type = "N2O AFOLU",                    hist_type = "N2O AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1),
-  "CH₄ Enteric Fermentation"          = list(df_type = "CH4 Enteric Fermentation",     hist_type = "CH4 Enteric Fermentation",     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1),
-  "CH₄ Rice"                          = list(df_type = "CH4 Rice",                     hist_type = "CH4 Rice",                     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1),
-  "CH₄ Animal Waste Management"       = list(df_type = "CH4 Animal Waste Management",  hist_type = "CH4 Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt CH₄/yr",  scale = 1000, hist_scale = 1000),
-  "CH₄ Burning of Crop Residues"      = list(df_type = "CH4 Burning of Crop Residues", hist_type = "CH4 Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1),
-  "N₂O Animal Waste Management"       = list(df_type = "N2O Animal Waste Management",  hist_type = "N2O Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000),
-  "N₂O Burning of Crop Residues"      = list(df_type = "N2O Burning of Crop Residues", hist_type = "N2O Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000),
-  "N₂O Decay of Crop Residues"        = list(df_type = "N2O Decay of Crop Residues",   hist_type = "N2O Decay of Crop Residues",   hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1),
-  "N₂O Inorganic Fertilizers"         = list(df_type = "N2O Inorganic Fertilizers",    hist_type = "N2O Inorganic Fertilizers",    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1),
-  "N₂O Manure Applied to Croplands"   = list(df_type = "N2O Manure Applied to Croplands", hist_type = "N2O Manure Applied to Croplands", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr", scale = 1),
-  "N₂O Pasture"                       = list(df_type = "N2O Pasture",                  hist_type = "N2O Pasture",                  hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1),
-  "N₂O Peatland"                      = list(df_type = "N2O Peatland",                 hist_type = "N2O Peatland",                 hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000),
-  "N₂O Soil Organic Matter Loss"      = list(df_type = "N2O Soil Organic Matter Loss", hist_type = "N2O Soil Organic Matter Loss", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000)
+  "CO₂ AFOLU"                         = list(df_type = "CO2 AFOLU",                    hist_type = "CO2 AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Gt CO₂/yr",  scale = 1/1000, hist_scale = 1/1000, year_min = 2000L, zero_line = TRUE, variable = "Emissions|CO2|Land|+|Land-use Change"),
+  "CH₄ AFOLU"                         = list(df_type = "CH4 AFOLU",                    hist_type = "CH4 AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land"),
+  "N₂O AFOLU"                         = list(df_type = "N2O AFOLU",                    hist_type = "N2O AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land"),
+  "CH₄ Enteric Fermentation"          = list(df_type = "CH4 Enteric Fermentation",     hist_type = "CH4 Enteric Fermentation",     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Enteric fermentation"),
+  "CH₄ Rice"                          = list(df_type = "CH4 Rice",                     hist_type = "CH4 Rice",                     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Rice"),
+  "CH₄ Animal Waste Management"       = list(df_type = "CH4 Animal Waste Management",  hist_type = "CH4 Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt CH₄/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|CH4|Land|Agriculture|+|Animal waste management"),
+  "CH₄ Burning of Crop Residues"      = list(df_type = "CH4 Burning of Crop Residues", hist_type = "CH4 Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Biomass Burning|+|Burning of Crop Residues"),
+  "N₂O Animal Waste Management"       = list(df_type = "N2O Animal Waste Management",  hist_type = "N2O Animal Waste Management",  hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Agriculture|+|Animal Waste Management"),
+  "N₂O Burning of Crop Residues"      = list(df_type = "N2O Burning of Crop Residues", hist_type = "N2O Burning of Crop Residues", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Biomass Burning|+|Burning of Crop Residues"),
+  "N₂O Decay of Crop Residues"        = list(df_type = "N2O Decay of Crop Residues",   hist_type = "N2O Decay of Crop Residues",   hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Decay of Crop Residues"),
+  "N₂O Inorganic Fertilizers"         = list(df_type = "N2O Inorganic Fertilizers",    hist_type = "N2O Inorganic Fertilizers",    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Inorganic Fertilizers"),
+  "N₂O Manure Applied to Croplands"   = list(df_type = "N2O Manure Applied to Croplands", hist_type = "N2O Manure Applied to Croplands", hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr", scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Manure applied to Croplands"),
+  "N₂O Pasture"                       = list(df_type = "N2O Pasture",                  hist_type = "N2O Pasture",                  hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Pasture"),
+  "N₂O Peatland"                      = list(df_type = "N2O Peatland",                 hist_type = "N2O Peatland",                 hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Peatland|+|Managed"),
+  "N₂O Soil Organic Matter Loss"      = list(df_type = "N2O Soil Organic Matter Loss", hist_type = "N2O Soil Organic Matter Loss", hist_source = "SEEG13", has_hist = TRUE, y_label = "kt N₂O/yr",  scale = 1000, hist_scale = 1000, variable = "Emissions|N2O|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss")
 )
 
 # Crops: per-crop config (area + production); Yield computed as prod/area in t/ha
 # rainfed/irrigated: cell.croparea_0.5_share.mz element codes for this crop,
 # used by the Crop Maps tab and the Region = "Biomes" breakdown on the Crops tab
+# area_variable/prod_variable: exact report.rds MIF variable names (mirrors
+# 01_process_data.R's mif_var_map) — used by the Crops tab's (i) hover
+# tooltip; Yield has no single source variable (it's Production ÷ Area), see
+# crop_var_tooltip_text().
 crops_cfg <- list(
   "Soybean"   = list(area_df = "Soybean Area",   prod_df = "Soybean Production",
                      hist_source = "IBGE", moisture = 0.13,
-                     rainfed = "soybean.rainfed",     irrigated = "soybean.irrigated"),
+                     rainfed = "soybean.rainfed",     irrigated = "soybean.irrigated",
+                     area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Oil crops|+|Soybean",
+                     prod_variable = "Production|Crops|Oil crops|+|Soybean"),
   "Maize"     = list(area_df = "Maize Area",     prod_df = "Maize Production",
                      hist_source = "IBGE", moisture = 0.15,
-                     rainfed = "maiz.rainfed",         irrigated = "maiz.irrigated"),
+                     rainfed = "maiz.rainfed",         irrigated = "maiz.irrigated",
+                     area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Cereals|+|Maize",
+                     prod_variable = "Production|Crops|Cereals|+|Maize"),
   "Sugarcane" = list(area_df = "Sugarcane Area", prod_df = "Sugarcane Production",
                      hist_source = "IBGE", moisture = 0.5,
-                     rainfed = "sugr_cane.rainfed",    irrigated = "sugr_cane.irrigated")
+                     rainfed = "sugr_cane.rainfed",    irrigated = "sugr_cane.irrigated",
+                     area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Sugar crops|+|Sugar cane",
+                     prod_variable = "Production|Crops|Sugar crops|+|Sugar cane")
 )
+
+# Crops tab's (i) hover tooltip text — Area/Production map straight to a
+# single report.rds variable, Yield is computed (no single source variable).
+crop_var_tooltip_text <- function(crop_name, indicator) {
+  if (indicator == "Yield") return("Computed: Production ÷ Area (t/ha)")
+  cfg <- crops_cfg[[crop_name]]
+  var_tooltip_text(if (indicator == "Area") cfg$area_variable else cfg$prod_variable)
+}
 
 livestock_map <- list(
   # report.rds reports Ruminant meat production in dry matter (Mt DM/yr); FAOSTAT
   # historical is in fresh/product weight. scale = 1/(1-moisture) converts DM -> fresh
   # weight assuming 50% moisture, same formula as crops_cfg's per-crop `moisture` field.
-  "Ruminant Meat" = list(df_type = "Ruminant Meat", hist_type = "Ruminant Meat", hist_source = "FAOSTAT", has_hist = TRUE, y_label = "Production (Mt)", scale = 1/(1-0.5)),
+  "Ruminant Meat" = list(df_type = "Ruminant Meat", hist_type = "Ruminant Meat", hist_source = "FAOSTAT", has_hist = TRUE, y_label = "Production (Mt)", scale = 1/(1-0.5), variable = "Production|Livestock products|+|Ruminant meat"),
   # Meat Demand = Ruminant + Pig + Poultry (01_process_data.R), kept in Mt DM
   # (no fresh-weight conversion, unlike Ruminant Meat production above) —
   # explicit project decision. No historical source yet.
-  "Meat Demand" = list(df_type = "Meat Demand", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Demand (Mt DM)", scale = 1),
+  "Meat Demand" = list(df_type = "Meat Demand", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Demand (Mt DM)", scale = 1, variable = "Sum of Demand|Food|Livestock products|+|{Ruminant, Pig, Poultry} meat"),
   # Meat Demand / Population, already converted to kg DM/capita/yr in
   # 01_process_data.R — scale = 1 here, no further conversion needed.
-  "Meat Demand per Capita" = list(df_type = "Meat Demand per Capita", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Demand (kg DM/capita)", scale = 1)
+  "Meat Demand per Capita" = list(df_type = "Meat Demand per Capita", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Demand (kg DM/capita)", scale = 1, variable = "Computed: Meat Demand ÷ Population")
 )
 
 # Others tab — miscellaneous indicators that don't fit an existing tab.
@@ -211,11 +240,11 @@ others_map <- list(
   # mif_var_map comment) — shown as a % (scale = 100) since that's the
   # standard way NUE is reported in the literature; report.rds's own value
   # is a plain ratio (Mt Nr/Mt Nr).
-  "NUE (Cropland)"  = list(df_type = "NUE (Cropland)",  hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Efficiency (%)", scale = 100),
-  "Population"      = list(df_type = "Population",      hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Population (million people)", scale = 1),
+  "NUE (Cropland)"  = list(df_type = "NUE (Cropland)",  hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Efficiency (%)", scale = 100, variable = "Resources|Nitrogen|Cropland Budget|Nitrogen Use Efficiency complete"),
+  "Population"      = list(df_type = "Population",      hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Population (million people)", scale = 1, variable = "Population"),
   # Sum of all 7 land classes' protected area (01_process_data.R) — no
   # historical comparison source yet.
-  "Protected Area"  = list(df_type = "Protected Area",  hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Area (Mha)", scale = 1)
+  "Protected Area"  = list(df_type = "Protected Area",  hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Area (Mha)", scale = 1, variable = "Sum of Resources|Land Cover Conserved|{class}|+|Protected across 7 land classes")
 )
 
 # Keep only classes whose df_type is present in df_magpie
@@ -226,6 +255,15 @@ livestock_map <- filter_map(livestock_map)
 others_map    <- filter_map(others_map)
 crops_cfg     <- crops_cfg[sapply(crops_cfg, function(cfg)
   cfg$area_df %in% available_types && cfg$prod_df %in% available_types)]
+
+# (i) hover tooltip text (tab_sidebar_ui show_var_info) — a config's `variable`
+# field is normally a single bare report.rds variable name and gets a
+# "Variable: " prefix; a few (Meat Demand, Meat Demand per Capita, Protected
+# Area) are already self-describing composite/computed descriptions ("Sum
+# of ...", "Computed: ...") and are shown as-is, unprefixed.
+var_tooltip_text <- function(x) {
+  if (grepl("^(Sum of|Computed:)", x)) x else paste0("Variable: ", x)
+}
 
 # ── Colour palette ────────────────────────────────────────────────────────────
 SCENARIO_PALETTE <- c("#1565C0", "#009C3B", "#E65100", "#6A1B9A",
@@ -272,9 +310,9 @@ add_hist_trace <- function(p, hist_data, name, chart_type, hover) {
              name = name, line = list(color = "black", width = 1.5, dash = "dash"),
              hovertemplate = hover)
   } else {
-    add_trace(p, data = hist_data, x = ~year, y = ~value, type = "scatter", mode = "lines+markers",
-             name = name, line = list(color = COL_HIST, width = 2),
-             marker = list(color = COL_HIST, size = 7), hovertemplate = hover)
+    add_trace(p, data = hist_data, x = ~year, y = ~value, type = "scatter", mode = "lines",
+             name = name, line = list(color = COL_HIST, width = 2, dash = "dash"),
+             hovertemplate = hover)
   }
 }
 
@@ -829,10 +867,19 @@ make_scenario_legend_html <- function(folders) {
 }
 
 tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(tmap)[1],
-                          show_region = FALSE) {
+                          show_region = FALSE, show_var_info = FALSE) {
   tagList(
     scenario_switches_ui(id),
-    selectInput(paste0(id, "_class"), class_label,
+    if (show_var_info)
+      tags$div(class = "var-info-label-row",
+        tags$label(class_label, class = "control-label"),
+        tooltip(
+          tags$i(class = "fas fa-circle-info var-info-icon"),
+          var_tooltip_text(tmap[[default]]$variable),
+          id = paste0(id, "_var_tooltip"), placement = "right"
+        )
+      ),
+    selectInput(paste0(id, "_class"), if (show_var_info) NULL else class_label,
                 choices = names(tmap), selected = default),
     div(class = "years-group",
         tags$label("Years", class = "control-label"),
@@ -867,6 +914,16 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
                                          isTRUE(input[[paste0(id_, "_zero")]])))
   # "Country" unless a Region control exists for this tab (see tab_sidebar_ui show_region)
   region_r  <- reactive(if (isTRUE(input[[paste0(id_, "_region")]])) "Biomes" else "Country")
+
+  # Update the (i) hover tooltip's report.rds variable name when the class
+  # changes — every tmap used with show_var_info = TRUE (Land Use, Emissions,
+  # Livestock, Others) carries a `variable` field; tabs without one (none
+  # currently use tab_sidebar_ui without it, but the guard is cheap) no-op.
+  observeEvent(class_r(), {
+    if (!is.null(cfg_r()$variable))
+      update_tooltip(paste0(id_, "_var_tooltip"),
+                     var_tooltip_text(cfg_r()$variable), session = session)
+  }, ignoreInit = TRUE)
 
   # Auto-uncheck "start at zero" when variable can be negative (zero_line = TRUE)
   observeEvent(class_r(), {
@@ -1499,7 +1556,15 @@ make_luc_server <- function(input, output, session) {
 crops_sidebar_ui <- function() {
   tagList(
     scenario_switches_ui("cr"),
-    selectInput("cr_crop", "Crop",
+    tags$div(class = "var-info-label-row",
+      tags$label("Crop", class = "control-label"),
+      tooltip(
+        tags$i(class = "fas fa-circle-info var-info-icon"),
+        crop_var_tooltip_text(names(crops_cfg)[1], "Area"),
+        id = "cr_var_tooltip", placement = "right"
+      )
+    ),
+    selectInput("cr_crop", NULL,
                 choices = names(crops_cfg), selected = names(crops_cfg)[1]),
     radioButtons("cr_indicator", "Indicator",
                  choices = c("Area", "Production", "Yield"), selected = "Area"),
@@ -1538,6 +1603,14 @@ make_crops_server <- function(input, output, session) {
   region_r    <- reactive({
     if (indicator_r() != "Area" || !isTRUE(input$cr_region)) "Country" else "Biomes"
   })
+
+  # Update the (i) hover tooltip when either Crop or Indicator changes — the
+  # variable shown depends on both (Area/Production map to a report.rds
+  # variable, Yield is computed — see crop_var_tooltip_text()).
+  observeEvent(list(crop_r(), indicator_r()), {
+    update_tooltip("cr_var_tooltip", crop_var_tooltip_text(crop_r(), indicator_r()),
+                   session = session)
+  }, ignoreInit = TRUE)
 
   # Default to unchecked when switching to Biomes (6 mini-charts vary hugely in
   # scale) and back to checked for Country — user can still toggle it either way.
@@ -3508,6 +3581,37 @@ ui <- page_navbar(
       /* Same breathing room before Years in the chart tabs (Land Use /
          Emissions / Crops / Livestock) as Layers gets in the map tabs. */
       .years-group { margin-top: 8px; }
+      /* Land Use tab's (i) hover tooltip (tab_sidebar_ui show_var_info) —
+         shows the underlying report.rds variable name for the selected
+         class. Sits inline with the 'Land Use Class' label, replacing the
+         selectInput's own built-in label (moved up a row so the icon has
+         somewhere to sit next to it). */
+      .var-info-label-row { display: flex; align-items: center; gap: 6px; margin-bottom: -4px; }
+      .var-info-icon { color: #888; cursor: help; font-size: 0.85rem; }
+      .var-info-icon:hover { color: #2E7D32; }
+      /* This is the only bslib::tooltip() in the app, so styling .tooltip
+         globally is safe for now — revisit (scope more narrowly) if a
+         second tooltip is ever added elsewhere. Bootstrap 5's tooltip arrow
+         reads its colour from --bs-tooltip-bg automatically, so overriding
+         just the variables (not .tooltip-inner background directly) keeps
+         the arrow matching without a separate rule. */
+      .tooltip {
+        --bs-tooltip-bg: #DCEEDC;
+        --bs-tooltip-color: #000000;
+        --bs-tooltip-opacity: 1;
+        /* Wide enough for the longest variable string in the app (some
+           Emissions/Others entries run ~90 chars) plus the nowrap rule
+           below — a narrower max-width let the green background clip
+           before the (still-unwrapped) text ended, so the last few
+           characters spilled outside the box. */
+        --bs-tooltip-max-width: 700px;
+      }
+      .tooltip .tooltip-inner {
+        white-space: nowrap;
+        font-family: Consolas, 'Courier New', monospace;
+        font-size: 0.72rem;
+        border: 1px solid #A5CDA5;
+      }
       /* chart_type_ui() — icon-only Chart type dropdown (mirrors MapBiomas'
          UI, per user request), replacing the old text-labelled radioButtons
          group. The real Shiny-bound radioButtons is still there (see that
@@ -3665,7 +3769,7 @@ ui <- page_navbar(
 
   nav_panel(HTML("&#x1F33F; Land Use"),
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lu", landuse_map, "Land Use Class", "Cropland",
-                                                    show_region = TRUE)),
+                                                    show_region = TRUE, show_var_info = TRUE)),
                    uiOutput("lu_ui"))),
 
   nav_panel(HTML("&#x1F504; Land Use Change"),
@@ -3673,7 +3777,7 @@ ui <- page_navbar(
                    uiOutput("luc_grid"))),
 
   nav_panel(HTML("&#x1F4A8; Emissions"),
-    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("em", emiss_map, "Emission Class")),
+    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("em", emiss_map, "Emission Class", show_var_info = TRUE)),
                    uiOutput("em_ui"))),
 
   nav_panel(HTML("&#x1F33E; Crops"),
@@ -3681,11 +3785,11 @@ ui <- page_navbar(
                    uiOutput("cr_ui"))),
 
   nav_panel(HTML("&#x1F404; Livestock"),
-    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lv", livestock_map, "Product")),
+    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lv", livestock_map, "Product", show_var_info = TRUE)),
                    uiOutput("lv_ui"))),
 
   nav_panel(HTML("&#x1F4CB; Others"),
-    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("ot", others_map, "Indicator")),
+    layout_sidebar(sidebar = sidebar(tab_sidebar_ui("ot", others_map, "Indicator", show_var_info = TRUE)),
                    uiOutput("ot_ui"))),
 
   nav_panel(HTML("&#x1F30D; Land Use Maps"), value = "mp",

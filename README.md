@@ -8,7 +8,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 
 | Tab | What you'll find |
 |-----|-----------------|
-| 🏞️ **Land Use** | How forest, cropland, pastures and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG). Switch **Region** to break any class down by Brazil's 6 biomes |
+| 🏞️ **Land Use** | How forest, cropland, pastures, planted forest (Forestry) and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG). Switch **Region** to break any class down by Brazil's 6 biomes |
 | 🔄 **Land Use Change** | Chord, Sankey or Stacked Bar view of land-cover conversions — where each class's area ended up between two years you pick, how much stayed the same, or a period-by-period breakdown of net change per class — one diagram per selected scenario, side by side |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize and Sugarcane. Switch **Region** to break the **Area** indicator down by biome |
@@ -19,7 +19,10 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 
 ### 📈 Chart type
-Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Column chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap. The picker is a small icon button (📈-style, like MapBiomas) — click it to open a menu of the 3 chart types, pick one, and the button collapses back to just that icon.
+Every chart in the app (Land Use, Emissions, Crops, Livestock, and the biome mini-charts) can be switched between **Line chart**, **Column chart** and **Area chart** — Area chart shades each scenario's line down to zero in its own colour at low opacity, with a black outline for readability when scenarios overlap. The picker is a small icon button (📈-style, like MapBiomas) — click it to open a menu of the 3 chart types, pick one, and the button collapses back to just that icon. The historical trace, where available, is always a plain black **dashed** line with no markers, in every chart type.
+
+### ℹ️ Variable info tooltip
+On Land Use, Emissions, Crops, Livestock and Others, an (i) icon next to the class/crop picker shows — on hover — the exact underlying `report.rds` variable (or, for a computed/summed indicator like Meat Demand or Protected Area, a short description of how it's derived).
 
 ### 🔗 Scenario selection is shared across every tab
 Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Livestock, or any of the 3 map tabs — carries over to all the others automatically (map tabs only sync scenarios that have the map data available for them). Pick your scenarios once and they stay the same everywhere.
@@ -123,7 +126,7 @@ This may take a few minutes. Once finished, the app is ready to use.
 
 | Indicator | Source |
 |-----------|--------|
-| Forest & Secondary Forest | MapBiomas |
+| Forest, Secondary Forest & Forestry (Planted Forest) | MapBiomas |
 | Cropland | IBGE |
 | Pastures and Rangelands | LAPIG |
 | Other Land & Urban area | MapBiomas |
