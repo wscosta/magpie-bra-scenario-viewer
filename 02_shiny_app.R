@@ -135,7 +135,7 @@ chart_type_ui <- function(id, input_suffix = "_chart", choices = CHART_TYPE_CHOI
 #           field for now, used by the Land Use tab's (i) hover tooltip.
 
 landuse_map <- list(
-  "Forest"                  = list(df_type = "Forest",                  hist_type = "Forest",                  hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Forest"),
+  "Native Vegetation"       = list(df_type = "Forest",                  hist_type = "Forest",                  hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Forest"),
   "Primary Forest"          = list(df_type = "Primary Forest",          hist_type = NA,                        hist_source = NA,           has_hist = FALSE, y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Primary Forest"),
   "Secondary Forest"        = list(df_type = "Secondary Forest",        hist_type = "Secondary Forest",        hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Secondary Forest"),
   # Planted forest stock (df_magpie "Planted Forest", already parsed in
@@ -155,10 +155,10 @@ landuse_map <- list(
 
 # Land Use display class → cell.land_0.5.mz element code(s), for the Region =
 # "Biomes" breakdown (aggregates the raw cell raster by biome instead of using
-# the national report.rds series). "Forest" = the national MIF variable's
-# definition: primary + secondary + planted forest ("forestry").
+# the national report.rds series). "Native Vegetation" = the national MIF
+# variable's definition: primary + secondary + planted forest ("forestry").
 biome_code_map <- list(
-  "Forest"                  = c("primforest", "secdforest", "forestry"),
+  "Native Vegetation"       = c("primforest", "secdforest", "forestry"),
   "Primary Forest"          = "primforest",
   "Secondary Forest"        = "secdforest",
   "Forestry"                = "forestry",
@@ -1819,7 +1819,26 @@ land_class_cfg <- list(
 # land type (forest, other natural, farming, non-vegetated/urban), matching
 # MapBiomas' own legend convention — this is also the order the "Mapbiomas
 # Class" selectInput shows them in (`choices = names(mapbiomas_class_cfg)`).
+
+# Native Vegetation = Forest Formation + Savanna Formation + Mangrove +
+# Floodable Forest + Wooded Sandbank Vegetation — verified against the app's
+# own "Native Vegetation" (formerly "Forest") MIF-based series: 2020 national
+# total from these 5 summed MapBiomas classes is 514.17 Mha vs. 513.18 Mha
+# from histdatabrazil.csv's Forest/Mapbiomas row, same order of magnitude/
+# near-exact match. Defined here (used by mapbiomas_class_cfg's `variable`
+# field below) and again by load_mapbiomas_raster() further down, which
+# computes the actual summed raster layers.
+MAPBIOMAS_NATIVE_VEG_CLASSES <- c("Forest Formation", "Savanna Formation", "Mangrove",
+                                   "Floodable Forest", "Wooded Sandbank Vegetation")
+
 mapbiomas_class_cfg <- list(
+  # Aggregate of the 5 classes below (see MAPBIOMAS_NATIVE_VEG_CLASSES,
+  # load_mapbiomas_raster()) — not a raw MapBiomas class, synthesized at load
+  # time by summing them. `variable` (not carried by any other entry here,
+  # they're all raw MapBiomas classes needing no explanation) feeds the (i)
+  # tooltip shown only when this class is selected — see maps_sidebar_ui().
+  "Native Vegetation"               = list(code = "Native Vegetation",               palette = "Greens",
+                                           variable = paste("Sum of", paste(MAPBIOMAS_NATIVE_VEG_CLASSES, collapse = ", "))),
   "Forest Formation"               = list(code = "Forest Formation",               palette = "Greens"),
   "Savanna Formation"               = list(code = "Savanna Formation",               palette = "Greens"),
   "Mangrove"                         = list(code = "Mangrove",                         palette = "Greens"),
@@ -1999,7 +2018,31 @@ MAPBIOMAS_LAND_RDS <- "data/rds/mapbiomasC10Land.rds"
 MAPBIOMAS_SCEN      <- "Mapbiomas_C10"   # cache key / maps/ subfolder / display name
 .mapbiomas_cache    <- new.env(parent = emptyenv())
 
-load_mapbiomas_raster <- function() read_cell_csv_raster(MAPBIOMAS_LAND_RDS, .mapbiomas_cache, MAPBIOMAS_SCEN)
+# Appends the Native Vegetation aggregate (MAPBIOMAS_NATIVE_VEG_CLASSES,
+# above) as extra SpatRaster layers onto the loaded raster (not baked into
+# mapbiomasC10Land.rds), computed once per session. Every downstream consumer
+# (generate_land_png, make_land_leaflet_map, land_layer_available,
+# ensure_mapbiomas_maps_ready, mapbiomas_years_for_class) treats it exactly
+# like any other raw MapBiomas class with zero special-casing — it's just
+# another name in names(r).
+load_mapbiomas_raster <- function() {
+  r <- read_cell_csv_raster(MAPBIOMAS_LAND_RDS, .mapbiomas_cache, MAPBIOMAS_SCEN)
+  if (is.null(r) || "y1995..Native Vegetation" %in% names(r)) return(r)
+
+  nv_layers <- list()
+  for (yr in LAND_MAP_YEARS) {
+    codes <- intersect(paste0("y", yr, "..", MAPBIOMAS_NATIVE_VEG_CLASSES), names(r))
+    if (length(codes) == 0) next
+    nv <- Reduce(`+`, as.list(r[[codes]]))
+    names(nv) <- paste0("y", yr, "..Native Vegetation")
+    nv_layers[[length(nv_layers) + 1]] <- nv
+  }
+  if (length(nv_layers) > 0) {
+    r <- c(r, do.call(c, nv_layers))
+    assign(MAPBIOMAS_SCEN, r, envir = .mapbiomas_cache)
+  }
+  r
+}
 
 load_land_raster_any <- function(folder) {
   if (identical(folder, IBGE_SCEN)) return(load_ibge_land_raster())
@@ -2473,8 +2516,18 @@ maps_sidebar_ui <- function() {
     )),
     conditionalPanel(
       condition = "input.mp_hist_mapbiomas",
-      selectInput("mp_mapbiomas_class", "Mapbiomas Class",
-                  choices = names(mapbiomas_class_cfg))
+      tags$div(class = "var-info-label-row",
+        tags$label("Mapbiomas Class", class = "control-label"),
+        conditionalPanel(
+          condition = "input.mp_mapbiomas_class == 'Native Vegetation'",
+          tooltip(
+            tags$i(class = "fas fa-circle-info var-info-icon"),
+            var_tooltip_text(mapbiomas_class_cfg[["Native Vegetation"]]$variable),
+            id = "mp_mapbiomas_var_tooltip", placement = "right"
+          )
+        )
+      ),
+      selectInput("mp_mapbiomas_class", NULL, choices = names(mapbiomas_class_cfg))
     )
   )
 }

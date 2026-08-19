@@ -14,7 +14,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize, Sugarcane, Rice, Beans and Cassava. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production, plus total meat demand (Ruminant + Pig + Poultry) and meat demand per capita |
 | 📋 **Others** | Miscellaneous indicators that don't fit an existing tab — Nitrogen Use Efficiency (Cropland), Population and Protected Area |
-| 🌍 **Land Use Maps** | Compare any number of scenarios side by side at 0.5° cell resolution across Brazil, plus historical layers from IBGE (Cropland) and MapBiomas Collection 10 (all 30 land-cover classes) |
+| 🌍 **Land Use Maps** | Compare any number of scenarios side by side at 0.5° cell resolution across Brazil, plus historical layers from IBGE (Cropland) and MapBiomas Collection 10 (all 30 land-cover classes, plus a combined Native Vegetation layer) |
 | 🌱 **Crop Maps** | Soybean, Maize, Sugarcane, Rice, Beans and Cassava harvested area maps (rainfed + irrigated) derived from crop share × cropland area, plus historical crop-area layers from IBGE (all 6 crops) and MapBiomas Collection 10 (Soybean, Rice and Sugarcane) |
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 
@@ -61,7 +61,7 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 - Each map has its own small **Download PNG** button pinned to its bottom-left corner — no need to dig through the sidebar
 - **Historical Data** switches — extra tiles alongside the scenario maps, each working the same way as a scenario tile (Interactive or static, its own Download PNG button):
   - **IBGE**: a Cropland total on Land Use Maps, and Soybean/Maize/Sugarcane/Rice/Beans/Cassava area on Crop Maps. IBGE's most recent year (2024) is shown at the 2025 slot on the year timeline, marked with an asterisk and a footnote since it isn't literally 2025 data. On **Land Use Maps**, IBGE only ever has Cropland data, so this tile always shows the Cropland map regardless of which Land Use Class is selected elsewhere in the sidebar — it only goes to "not available" for years past 2025, never for picking a different class
-  - **Mapbiomas C10**: on **Land Use Maps**, a dropdown lets you pick any of MapBiomas Collection 10's 30 land-cover classes (Forest Formation, Pasture, Soybean, Urban Area, etc.) — turning the switch on pre-selects whichever MapBiomas class most closely matches the Land Use Class you already have selected. On **Crop Maps**, it covers Soybean, Rice and Sugarcane only (MapBiomas doesn't classify Maize, Beans or Cassava separately) — picking one of the other 3 crops shows a "not available" message instead
+  - **Mapbiomas C10**: on **Land Use Maps**, a dropdown lets you pick any of MapBiomas Collection 10's 30 land-cover classes (Forest Formation, Pasture, Soybean, Urban Area, etc.), plus a combined **Native Vegetation** layer (Forest Formation + Savanna Formation + Mangrove + Floodable Forest + Wooded Sandbank Vegetation, summed) — turning the switch on pre-selects whichever MapBiomas class most closely matches the Land Use Class you already have selected. On **Crop Maps**, it covers Soybean, Rice and Sugarcane only (MapBiomas doesn't classify Maize, Beans or Cassava separately) — picking one of the other 3 crops shows a "not available" message instead
 - On **Land Use Maps**, the Land Use Class dropdown now opens on **Primary Forest** (was Cropland)
 
 ---
