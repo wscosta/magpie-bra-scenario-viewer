@@ -268,13 +268,15 @@ emiss_map <- list(
 # has_hist: FALSE skips the "Historical" row/trace and the Relative
 # Difference panel entirely (same has_hist convention as landuse_map etc.)
 crops_cfg <- list(
+  # moisture = 0.09 (IPCC Table 11.2 "Soyabean" row: DRY = 0.91).
   "Soybean"   = list(area_df = "Soybean Area",   prod_df = "Soybean Production",
-                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.13,
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.09,
                      rainfed = "soybean.rainfed",     irrigated = "soybean.irrigated",
                      area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Oil crops|+|Soybean",
                      prod_variable = "Production|Crops|Oil crops|+|Soybean"),
+  # moisture = 0.13 (IPCC Table 11.2 "Maize" row: DRY = 0.87).
   "Maize"     = list(area_df = "Maize Area",     prod_df = "Maize Production",
-                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.15,
+                     hist_source = "IBGE", has_hist = TRUE, moisture = 0.13,
                      rainfed = "maiz.rainfed",         irrigated = "maiz.irrigated",
                      area_variable = "Resources|Land Cover|Cropland|Croparea|Crops|Cereals|+|Maize",
                      prod_variable = "Production|Crops|Cereals|+|Maize"),
