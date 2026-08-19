@@ -146,7 +146,9 @@ landuse_map <- list(
   # every other Mapbiomas-sourced class's year range.
   "Forestry"                = list(df_type = "Planted Forest",          hist_type = "Forestry",                hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|+|Planted Forest"),
   "Cropland"                = list(df_type = "Cropland",                hist_type = "Cropland",                hist_source = "IBGE",      has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Cropland"),
-  "Pastures and Rangelands" = list(df_type = "Pastures and Rangelands", hist_type = "Pastures and Rangelands", hist_source = "LAPIG",     has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Pastures and Rangelands"),
+  # LAPIG's own rows stay in histdatabrazil.csv but aren't read here anymore.
+  # Mapbiomas source: same "Agropecuária > Pastagem" row/method as Forestry above.
+  "Pastures and Rangelands" = list(df_type = "Pastures and Rangelands", hist_type = "Pastures and Rangelands", hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Pastures and Rangelands"),
   "Other Land"              = list(df_type = "Other Land",              hist_type = "Other Land",              hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Other Land"),
   "Urban"                   = list(df_type = "Urban",                   hist_type = "Urban",                   hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Urban Area")
 )
@@ -743,9 +745,7 @@ make_plot <- function(display_name, cfg, folders, x_max, y_range, chart_type) {
     p   <- add_hist_trace(p, hist_data, hn, chart_type, hov)
   }
 
-  title <- if (cfg$has_hist) paste0(display_name, ": MAgPIE vs ", cfg$hist_source)
-            else paste0(display_name, ": MAgPIE output")
-  base_layout(p, title, x_max = x_max, y_range = y_range, y_label = cfg$y_label,
+  base_layout(p, display_name, x_max = x_max, y_range = y_range, y_label = cfg$y_label,
               barmode    = if (chart_type == "Bar chart") "group" else NULL,
               x_min      = get_year_min(cfg),
               zero_line  = isTRUE(cfg$zero_line))
@@ -819,9 +819,7 @@ make_crops_plot <- function(crop_name, indicator, folders, x_max, y_range, chart
     p   <- add_hist_trace(p, hist_data, hn, chart_type, hov)
   }
 
-  title <- if (cfg$has_hist) paste0(crop_name, " ", indicator, ": MAgPIE vs ", cfg$hist_source)
-            else paste0(crop_name, " ", indicator, ": MAgPIE output")
-  base_layout(p, title, x_max = x_max, y_range = y_range, y_label = y_label,
+  base_layout(p, paste0(crop_name, " ", indicator), x_max = x_max, y_range = y_range, y_label = y_label,
               barmode = if (chart_type == "Bar chart") "group" else NULL)
 }
 

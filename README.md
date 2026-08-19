@@ -8,7 +8,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 
 | Tab | What you'll find |
 |-----|-----------------|
-| 🏞️ **Land Use** | How forest, cropland, pastures, planted forest (Forestry) and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE, LAPIG). Switch **Region** to break any class down by Brazil's 6 biomes |
+| 🏞️ **Land Use** | How forest, cropland, pastures, planted forest (Forestry) and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE). Switch **Region** to break any class down by Brazil's 6 biomes |
 | 🔄 **Land Use Change** | Chord, Sankey or Stacked Bar view of land-cover conversions — where each class's area ended up between two years you pick, how much stayed the same, or a period-by-period breakdown of net change per class — one diagram per selected scenario, side by side |
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize, Sugarcane, Rice, Beans and Cassava. Switch **Region** to break the **Area** indicator down by biome |
@@ -128,7 +128,7 @@ This may take a few minutes. Once finished, the app is ready to use.
 |-----------|--------|
 | Forest, Secondary Forest & Forestry (Planted Forest) | MapBiomas |
 | Cropland | IBGE |
-| Pastures and Rangelands | LAPIG |
+| Pastures and Rangelands | MapBiomas |
 | Other Land & Urban area | MapBiomas |
 | CO₂, CH₄ & N₂O emissions (AFOLU and breakdowns) | SEEG |
 | Soybean, Maize, Sugarcane, Rice, Beans & Cassava (Area, Production) | IBGE |
