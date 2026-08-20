@@ -14,7 +14,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize, Sugarcane, Rice, Beans and Cassava. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production, plus total meat demand (Ruminant + Pig + Poultry) and meat demand per capita |
 | 📋 **Others** | Miscellaneous indicators that don't fit an existing tab — Nitrogen Use Efficiency (Cropland), Population and Protected Area |
-| 🌍 **Land Use Maps** | Compare any number of scenarios side by side at 0.5° cell resolution across Brazil, plus historical layers from IBGE (Cropland) and MapBiomas Collection 10 (all 30 land-cover classes, plus a combined Native Vegetation layer) |
+| 🌍 **Land Use Maps** | Compare any number of scenarios side by side at 0.5° cell resolution across Brazil — including a combined **Native Vegetation** class (Primary + Secondary Forest) — plus historical layers from IBGE (Cropland) and MapBiomas Collection 10 (all 30 land-cover classes, plus combined Native Vegetation and Cropland layers) |
 | 🌱 **Crop Maps** | Soybean, Maize, Sugarcane, Rice, Beans and Cassava harvested area maps (rainfed + irrigated) derived from crop share × cropland area, plus historical crop-area layers from IBGE (all 6 crops) and MapBiomas Collection 10 (Soybean, Rice and Sugarcane) |
 | 🪓 **Deforestation Maps** | Primary forest loss/gain between two time periods, shown as a diverging map |
 
@@ -28,6 +28,7 @@ On Land Use, Emissions, Crops, Livestock and Others, an (i) icon next to the cla
 Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Livestock, or any of the 3 map tabs — carries over to all the others automatically (map tabs only sync scenarios that have the map data available for them). Pick your scenarios once and they stay the same everywhere.
 
 ### 🏞️ Land Use — Region breakdown
+- **Native Vegetation = Primary Forest + Secondary Forest only** (Forestry/planted forest is a separate class, always was on its own historical trace) — this applies to both the Country chart and the Biomes breakdown below
 - The **Region** switch (Country / Biomes) appears right after **Years** in the Land Use sidebar
 - **Country** is the usual national time series; **Biomes** splits the selected class into 6 side-by-side mini-charts (Amazon, Atlantic Forest, Caatinga, Cerrado, Pampa, Pantanal), one line/bar per scenario in each
 - The table below switches too: rows are grouped by biome (all selected scenarios together), with a **Total** row per scenario at the end — always equal to the national value shown on the Country view

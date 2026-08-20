@@ -135,7 +135,16 @@ chart_type_ui <- function(id, input_suffix = "_chart", choices = CHART_TYPE_CHOI
 #           field for now, used by the Land Use tab's (i) hover tooltip.
 
 landuse_map <- list(
-  "Native Vegetation"       = list(df_type = "Forest",                  hist_type = "Forest",                  hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|+|Forest"),
+  # df_type = "Native Vegetation" (computed in 01_process_data.R, Primary +
+  # Secondary Forest summed) — NOT report.rds's own "Forest"/Resources|Land
+  # Cover|+|Forest, which includes Forestry/Planted Forest (verified exactly
+  # equal to Primary+Secondary+Planted, diff = 0.000000). Changed 2026-08-20
+  # per explicit user request, to match the Land Use Maps tab's own
+  # MAgPIE-sourced "Native Vegetation" map (land_class_cfg, Primary+Secondary
+  # only) and the historical Mapbiomas comparison row (hist_type = "Forest"
+  # in histdatabrazil.csv — that row was always Primary+Secondary-only too,
+  # since Forestry has always had its own separate historical row).
+  "Native Vegetation"       = list(df_type = "Native Vegetation",       hist_type = "Forest",                  hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Sum of Resources|Land Cover|Forest|Natural Forest|+|{Primary, Secondary} Forest"),
   "Primary Forest"          = list(df_type = "Primary Forest",          hist_type = NA,                        hist_source = NA,           has_hist = FALSE, y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Primary Forest"),
   "Secondary Forest"        = list(df_type = "Secondary Forest",        hist_type = "Secondary Forest",        hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Secondary Forest"),
   # Planted forest stock (df_magpie "Planted Forest", already parsed in
@@ -155,10 +164,13 @@ landuse_map <- list(
 
 # Land Use display class → cell.land_0.5.mz element code(s), for the Region =
 # "Biomes" breakdown (aggregates the raw cell raster by biome instead of using
-# the national report.rds series). "Native Vegetation" = the national MIF
-# variable's definition: primary + secondary + planted forest ("forestry").
+# the national report.rds series). "Native Vegetation" = primary + secondary
+# forest only (NOT "forestry"/planted forest) — changed 2026-08-20 to match
+# landuse_map's own "Native Vegetation" redefinition above (see that entry's
+# comment); the Total row (make_biome_tbl) re-calls get_scen() against the
+# same df_magpie "Native Vegetation" type, so both stay reconciled.
 biome_code_map <- list(
-  "Native Vegetation"       = c("primforest", "secdforest", "forestry"),
+  "Native Vegetation"       = c("primforest", "secdforest"),
   "Primary Forest"          = "primforest",
   "Secondary Forest"        = "secdforest",
   "Forestry"                = "forestry",
@@ -1900,7 +1912,14 @@ observe_year_timeline <- function(input, session, id, field = "year", choices = 
   })
 }
 
+# "Native Vegetation" (first in list order, per user request) is not a raw
+# cell.land_0.5.mz class — code = "native_veg" is synthesized by
+# load_land_raster() (Primary Forest + Secondary Forest only, per explicit
+# user confirmation 2026-08-20 — deliberately excludes Forestry/planted
+# forest, unlike the Land Use tab chart's own "Native Vegetation" series,
+# see biome_code_map's comment above for that one's definition).
 land_class_cfg <- list(
+  "Native Vegetation"       = list(code = "native_veg", palette = "Greens"),
   "Primary Forest"          = list(code = "primforest", palette = "Greens"),
   "Secondary Forest"        = list(code = "secdforest", palette = "Greens"),
   "Cropland"                = list(code = "crop",       palette = "Reds"),
@@ -2079,6 +2098,26 @@ load_land_raster <- function(folder) {
   )
   if (!is.null(brazil_vect))
     r_br <- terra::mask(r_br, brazil_vect)
+
+  # Synthesized "native_veg" layer (land_class_cfg's "Native Vegetation") =
+  # Primary Forest + Secondary Forest only, per explicit user confirmation
+  # ("Só primary + secondary seria a correta") — deliberately NOT the same
+  # definition as the Land Use tab chart's own "Native Vegetation" series
+  # (report.rds's Resources|Land Cover|+|Forest), which may or may not
+  # include Forestry/planted forest (see biome_code_map's comment above,
+  # under investigation as of 2026-08-20). No NA-safety guard needed here
+  # (unlike load_mapbiomas_raster()'s aggregates) — this is MAgPIE's own
+  # model output, not historical data with year gaps, so primforest/
+  # secdforest layers exist for every year in the raster.
+  pf_nms <- paste0("y", LAND_MAP_YEARS, "..primforest")
+  sf_nms <- paste0("y", LAND_MAP_YEARS, "..secdforest")
+  avail  <- pf_nms %in% names(r_br) & sf_nms %in% names(r_br)
+  if (any(avail)) {
+    nv <- r_br[[pf_nms[avail]]] + r_br[[sf_nms[avail]]]
+    names(nv) <- paste0("y", LAND_MAP_YEARS[avail], "..native_veg")
+    r_br <- c(r_br, nv)
+  }
+
   assign(key, r_br, envir = .land_cache)
   r_br
 }

@@ -6,8 +6,16 @@ output_dir <- "output"
 # NOTE: variable column in quitte objects is a factor; always use as.character()
 #       before indexing this map.
 mif_var_map <- c(
-  # Land use
-  "Resources|Land Cover|+|Forest"                                                          = "Forest",
+  # Land use — no direct pull for "Forest"/Resources|Land Cover|+|Forest: that
+  # MIF variable includes Planted Forest (Forestry), verified exactly (diff =
+  # 0.000000 across every scenario/period) to equal Primary + Secondary +
+  # Planted Forest. The Land Use tab's own "Native Vegetation" is computed
+  # below instead (Primary + Secondary only, deliberately excluding
+  # Forestry, per explicit user request 2026-08-20 — matches the definition
+  # already used by the Land Use Maps tab's own MAgPIE-sourced "Native
+  # Vegetation" map, and by the historical Mapbiomas comparison row, which
+  # was always Primary+Secondary-only too since Forestry has its own
+  # separate historical row).
   "Resources|Land Cover|Forest|Natural Forest|+|Primary Forest"                            = "Primary Forest",
   "Resources|Land Cover|Forest|Natural Forest|+|Secondary Forest"                          = "Secondary Forest",
   "Resources|Land Cover|+|Cropland"                                                        = "Cropland",
@@ -176,6 +184,18 @@ process_scenario <- function(folder) {
 }
 
 df_magpie <- bind_rows(lapply(folders, process_scenario))
+
+# ── Land Use tab: Native Vegetation (Primary Forest + Secondary Forest) ──────
+# Deliberately excludes Forestry/Planted Forest — see mif_var_map's comment
+# above for why there's no single report.rds variable for this. landuse_map's
+# "Native Vegetation" entry (02_shiny_app.R) reads this type, not "Forest".
+native_veg <- df_magpie %>%
+  filter(type %in% c("Primary Forest", "Secondary Forest")) %>%
+  group_by(folder, year) %>%
+  summarise(value = sum(value), unit = unit[1], .groups = "drop") %>%
+  mutate(type = "Native Vegetation") %>%
+  select(folder, type, year, value, unit)
+df_magpie <- bind_rows(df_magpie, native_veg)
 
 # ── Livestock tab: Meat Demand (Ruminant + Pig + Poultry, tDM) ───────────────
 # Sum all 3 meat types (not Ruminant alone) — provisional, may be split back
