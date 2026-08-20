@@ -1934,6 +1934,28 @@ land_class_cfg <- list(
 MAPBIOMAS_NATIVE_VEG_CLASSES <- c("Forest Formation", "Savanna Formation", "Mangrove",
                                    "Floodable Forest", "Wooded Sandbank Vegetation")
 
+# Cropland aggregate = the full "Reds" farming group, all 9 classes, per
+# explicit user request ("sim, todas essas 9 do grupo em vermelho Reds,
+# incluindo o Cotton (beta)") — 2026-08-20, same pattern as
+# MAPBIOMAS_NATIVE_VEG_CLASSES above. Cotton (beta) has no data before 2000
+# (MapBiomas only started tracking it then); load_mapbiomas_raster() skips
+# it for 1995 specifically (via land_layer_available(), not a plain name
+# check) rather than letting an all-NA 1995 Cotton layer NA-poison the whole
+# 1995 Cropland sum.
+MAPBIOMAS_CROPLAND_CLASSES <- c("Soybean", "Sugar cane", "Rice", "Other Temporary Crops",
+                                 "Coffee", "Citrus", "Palm Oil", "Other Perennial Crops",
+                                 "Cotton (beta)")
+
+# Every synthesized (non-raw) MapBiomas aggregate class — keyed by the
+# aggregate's own display/layer name, valued by the raw classes it sums.
+# load_mapbiomas_raster() loops over this to build every aggregate's layers;
+# adding a 3rd aggregate later means adding one entry here (and to
+# mapbiomas_class_cfg below), nothing else.
+MAPBIOMAS_AGGREGATES <- list(
+  "Native Vegetation" = MAPBIOMAS_NATIVE_VEG_CLASSES,
+  "Cropland"           = MAPBIOMAS_CROPLAND_CLASSES
+)
+
 mapbiomas_class_cfg <- list(
   # Aggregate of the 5 classes below (see MAPBIOMAS_NATIVE_VEG_CLASSES,
   # load_mapbiomas_raster()) — not a raw MapBiomas class, synthesized at load
@@ -1959,6 +1981,11 @@ mapbiomas_class_cfg <- list(
   "River"                             = list(code = "River",                             palette = "RdPu"),
   "Aquaculture"                       = list(code = "Aquaculture",                       palette = "RdPu"),
   "Pasture"                           = list(code = "Pasture",                           palette = "Purples"),
+  # Aggregate of the 9 classes below (see MAPBIOMAS_CROPLAND_CLASSES) — same
+  # synthesized-not-raw pattern as Native Vegetation above, placed right
+  # before its own component classes for the same reason.
+  "Cropland"                         = list(code = "Cropland",                         palette = "Reds",
+                                           variable = paste("Sum of", paste(MAPBIOMAS_CROPLAND_CLASSES, collapse = ", "))),
   "Soybean"                           = list(code = "Soybean",                           palette = "Reds"),
   "Sugar cane"                        = list(code = "Sugar cane",                        palette = "Reds"),
   "Rice"                              = list(code = "Rice",                              palette = "Reds"),
@@ -1977,18 +2004,19 @@ mapbiomas_class_cfg <- list(
 # Default Mapbiomas class to pre-select when the switch is turned ON, keyed
 # by whichever Land Use Class (land_class_cfg) is currently selected — the
 # closest single MapBiomas class match for each, per user request ("deixe a
-# classe que mais parece com o correspondente"). No MapBiomas class is a
-# perfect 1:1 equivalent for "Cropland"/"Other Land" (MapBiomas has no
-# aggregate "Agriculture"/"Other" category, only individual classes), so
-# these two are a judgment call: Soybean (Brazil's single largest crop) and
-# "Other non Vegetated Areas" (closest by name). The other 4 are exact/near-
-# exact matches (Secondary Forest -> Forest Plantation is the only class
-# build_mapbiomas_landuse.R's LUH3 mapping assigns to "secdf", the same code
-# land_class_cfg's own "Secondary Forest" entry uses).
+# classe que mais parece com o correspondente"). "Other Land" has no
+# aggregate MapBiomas equivalent (MapBiomas has no generic "Other" category),
+# so it's a judgment call: "Other non Vegetated Areas" (closest by name).
+# Pastures/Urban are exact matches. Primary Forest, Secondary Forest AND
+# Cropland all default to their own MAPBIOMAS_AGGREGATES entry (Native
+# Vegetation for the first two, Cropland for the third — 2026-08-20, per user
+# request) rather than a single raw MapBiomas class, since each aggregate is
+# now the closer visual comparison than one raw component alone (Cropland
+# used to default to plain "Soybean" before the Cropland aggregate existed).
 MAPBIOMAS_DEFAULT_MATCH <- c(
-  "Cropland"                = "Soybean",
-  "Primary Forest"          = "Forest Formation",
-  "Secondary Forest"        = "Forest Plantation",
+  "Cropland"                = "Cropland",
+  "Primary Forest"          = "Native Vegetation",
+  "Secondary Forest"        = "Native Vegetation",
   "Pastures and Rangelands" = "Pasture",
   "Other Land"              = "Other non Vegetated Areas",
   "Urban"                   = "Urban Area"
@@ -2121,27 +2149,45 @@ MAPBIOMAS_LAND_RDS <- "data/rds/mapbiomasC10Land.rds"
 MAPBIOMAS_SCEN      <- "Mapbiomas_C10"   # cache key / maps/ subfolder / display name
 .mapbiomas_cache    <- new.env(parent = emptyenv())
 
-# Appends the Native Vegetation aggregate (MAPBIOMAS_NATIVE_VEG_CLASSES,
-# above) as extra SpatRaster layers onto the loaded raster (not baked into
+# Appends every MAPBIOMAS_AGGREGATES entry (Native Vegetation, Cropland) as
+# extra SpatRaster layers onto the loaded raster (not baked into
 # mapbiomasC10Land.rds), computed once per session. Every downstream consumer
 # (generate_land_png, make_land_leaflet_map, land_layer_available,
-# ensure_mapbiomas_maps_ready, mapbiomas_years_for_class) treats it exactly
+# ensure_mapbiomas_maps_ready, mapbiomas_years_for_class) treats each exactly
 # like any other raw MapBiomas class with zero special-casing — it's just
 # another name in names(r).
+#
+# Per-(class,year) availability via land_layer_available(), NOT a plain
+# `%in% names(r)` name check — as.magpie(tidy = TRUE) always creates a named
+# layer for every (class, year) combo, even ones the source data never
+# reported (e.g. Cotton (beta) has no 1995 data), entirely filled with NA.
+# Reduce(`+`, ...) over a component that's 100% NA would NA-poison every
+# cell of the whole aggregate for that year, not just skip that one
+# component — so each year's sum only includes components that are actually
+# available that year (an all-NA component is treated as "not present",
+# same as it not existing at all, not as "zero").
 load_mapbiomas_raster <- function() {
   r <- read_cell_csv_raster(MAPBIOMAS_LAND_RDS, .mapbiomas_cache, MAPBIOMAS_SCEN)
-  if (is.null(r) || "y1995..Native Vegetation" %in% names(r)) return(r)
+  if (is.null(r)) return(r)
+  pending <- names(MAPBIOMAS_AGGREGATES)[!vapply(names(MAPBIOMAS_AGGREGATES),
+                                                  function(nm) paste0("y1995..", nm) %in% names(r),
+                                                  logical(1))]
+  if (length(pending) == 0) return(r)
 
-  nv_layers <- list()
-  for (yr in LAND_MAP_YEARS) {
-    codes <- intersect(paste0("y", yr, "..", MAPBIOMAS_NATIVE_VEG_CLASSES), names(r))
-    if (length(codes) == 0) next
-    nv <- Reduce(`+`, as.list(r[[codes]]))
-    names(nv) <- paste0("y", yr, "..Native Vegetation")
-    nv_layers[[length(nv_layers) + 1]] <- nv
+  agg_layers <- list()
+  for (agg_name in pending) {
+    classes <- MAPBIOMAS_AGGREGATES[[agg_name]]
+    for (yr in LAND_MAP_YEARS) {
+      candidate_nms <- paste0("y", yr, "..", classes)
+      avail_nms <- candidate_nms[vapply(candidate_nms, land_layer_available, logical(1), r_full = r)]
+      if (length(avail_nms) == 0) next
+      agg <- Reduce(`+`, as.list(r[[avail_nms]]))
+      names(agg) <- paste0("y", yr, "..", agg_name)
+      agg_layers[[length(agg_layers) + 1]] <- agg
+    }
   }
-  if (length(nv_layers) > 0) {
-    r <- c(r, do.call(c, nv_layers))
+  if (length(agg_layers) > 0) {
+    r <- c(r, do.call(c, agg_layers))
     assign(MAPBIOMAS_SCEN, r, envir = .mapbiomas_cache)
   }
   r
@@ -2626,7 +2672,15 @@ maps_sidebar_ui <- function() {
           tooltip(
             tags$i(class = "fas fa-circle-info var-info-icon"),
             var_tooltip_text(mapbiomas_class_cfg[["Native Vegetation"]]$variable),
-            id = "mp_mapbiomas_var_tooltip", placement = "right"
+            id = "mp_mapbiomas_var_tooltip_nv", placement = "right"
+          )
+        ),
+        conditionalPanel(
+          condition = "input.mp_mapbiomas_class == 'Cropland'",
+          tooltip(
+            tags$i(class = "fas fa-circle-info var-info-icon"),
+            var_tooltip_text(mapbiomas_class_cfg[["Cropland"]]$variable),
+            id = "mp_mapbiomas_var_tooltip_crop", placement = "right"
           )
         )
       ),
