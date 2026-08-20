@@ -41,6 +41,19 @@ mif_var_map <- c(
   "Production|Crops|Other crops|+|Tropical roots"                                          = "Cassava Production",
   # Livestock production (raw in Mt DM)
   "Production|Livestock products|+|Ruminant meat"                                          = "Ruminant Meat",
+  # Trade (raw in Mt DM/yr; DM->fresh-weight conversion applied in app config,
+  # same as crops_cfg's moisture fields). No dedicated "Wheat" variable exists
+  # in report.rds — MAgPIE only reports "Temperate cereals" (wheat + barley +
+  # rye etc.); used as a proxy since Brazil's temperate-cereal imports are
+  # almost entirely wheat (confirmed: 2020 BRA_default value, 6.74 Mt DM,
+  # tracks histdatabrazil.csv's own Wheat Import/Comex row, ~6.46 Mt, closely
+  # once DM-converted) — see trade_map's own comment in 02_shiny_app.R.
+  "Trade|Exports|Crops|Oil crops|+|Soybean"                                                = "Soybean Export",
+  "Trade|Exports|Crops|Cereals|+|Maize"                                                    = "Maize Export",
+  "Trade|Exports|Livestock products|+|Ruminant meat"                                       = "Beef Export",
+  "Trade|Exports|Crops|Cereals|+|Rice"                                                     = "Rice Export",
+  "Trade|Imports|Crops|Cereals|+|Temperate cereals"                                        = "Wheat Import",
+  "Trade|Imports|Crops|Cereals|+|Rice"                                                     = "Rice Import",
   # Meat demand, per species (Mt DM/yr) — summed into "Meat Demand" below.
   "Demand|Food|Livestock products|+|Ruminant meat"                                         = "Ruminant Meat Demand",
   "Demand|Food|Livestock products|+|Pig meat"                                              = "Pig Meat Demand",

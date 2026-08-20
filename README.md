@@ -13,6 +13,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 | 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change, plus a combined **Total AFOLU** (all 3 gases, CO₂-equivalent). **Gas** control switches CH₄/N₂O classes between CO₂-equivalent (AR6 GWP-100, default) and their native gas |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize, Sugarcane, Rice, Beans and Cassava. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production, plus total meat demand (Ruminant + Pig + Poultry) and meat demand per capita |
+| 🚢 **Trade** | Exports (Soybean, Maize, Beef, Rice) and Imports (Wheat, Rice), compared against historical trade data (Comex) and Brazil's Ministry of Agriculture's own forward projections (MAPA) |
 | 📋 **Others** | Miscellaneous indicators that don't fit an existing tab — Nitrogen Use Efficiency (Cropland), Population and Protected Area |
 | 🌍 **Land Use Maps** | Compare any number of scenarios side by side at 0.5° cell resolution across Brazil — including a combined **Native Vegetation** class (Primary + Secondary Forest) — plus historical layers from IBGE (Cropland) and MapBiomas Collection 10 (all 30 land-cover classes, plus combined Native Vegetation and Cropland layers) |
 | 🌱 **Crop Maps** | Soybean, Maize, Sugarcane, Rice, Beans and Cassava harvested area maps (rainfed + irrigated) derived from crop share × cropland area, plus historical crop-area layers from IBGE (all 6 crops) and MapBiomas Collection 10 (Soybean, Rice and Sugarcane) |
@@ -53,6 +54,12 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 ### 🌾 Crops — Region breakdown
 - Same **Region** control as Land Use, but only available for the **Area** indicator (Production and Yield have no cell-level data to break down by biome)
 - Works the same way: 6 biome mini-charts, a combined table with biome rows + a Total row per scenario matching the Country view exactly
+
+### 🚢 Trade
+- Pick **Type** (Exports / Imports) then **Product** — the product list updates to match: Soybean, Maize, Beef, Rice for Exports; Wheat, Rice for Imports
+- **Soybean is grain only** (report.rds has no combined grain+cake+oil figure per crop). **Wheat has no dedicated MAgPIE variable at all** — the closest match, "Temperate cereals" (wheat + barley + rye etc.), is used as a proxy since Brazil's temperate-cereal imports are almost entirely wheat in practice (hover the (i) icon for the caveat). **Rice Export and Rice Import have no historical comparison yet** — the scenario lines show on their own for now
+- **Historical (Comex)** is Brazil's own official trade statistics, same black dashed line style as every other tab's historical trace
+- **Projections (MAPA)** — Brazil's Ministry of Agriculture's own forward projections for 2025/2030/2035 — always shown as salmon diamond markers regardless of chart type, plus a linearly-extrapolated 2050 point (dashed trend through the 3 real MAPA points) when viewing the full 1995-2050 range. These are forecasts, not historical observations, so they're never mixed into the "Historical" trace or the calibration difference tables
 
 ### 🐄 Livestock & 📋 Others — new indicators
 - **Meat Demand** = Ruminant + Pig + Poultry meat demand summed together (kept in Mt dry matter, same basis as Ruminant Meat production — not converted to fresh weight)
@@ -142,6 +149,8 @@ This may take a few minutes. Once finished, the app is ready to use.
 | CO₂, CH₄ & N₂O emissions (AFOLU and breakdowns) | SEEG |
 | Soybean, Maize, Sugarcane, Rice, Beans & Cassava (Area, Production) | IBGE |
 | Ruminant meat production | FAOSTAT |
+| Trade (Soybean/Maize/Beef Exports, Wheat Import) — historical | Comex |
+| Trade — forward projections (2025/2030/2035) | MAPA (Ministry of Agriculture) |
 
 ---
 

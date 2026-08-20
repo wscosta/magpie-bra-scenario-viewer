@@ -275,3 +275,105 @@ Primary Forest,Mapbiomas,2005,521.726414,million ha
 Primary Forest,Mapbiomas,2010,508.546472,million ha
 Primary Forest,Mapbiomas,2015,497.128019,million ha
 Primary Forest,Mapbiomas,2020,485.643828,million ha
+Soybean (all) Export,Comex,1995,19.47550044,million tonnes
+Soybean (all) Export,Comex,2000,21.93281247,million tonnes
+Soybean (all) Export,Comex,2005,39.38120121,million tonnes
+Soybean (all) Export,Comex,2010,44.30301596,million tonnes
+Soybean (all) Export,Comex,2015,70.82071414,million tonnes
+Soybean (all) Export,Comex,2020,101.0210549,million tonnes
+Soybean (grain) Export,Comex,1995,8.339590024,million tonnes
+Soybean (grain) Export,Comex,2000,11.51707258,million tonnes
+Soybean (grain) Export,Comex,2005,22.29708786,million tonnes
+Soybean (grain) Export,Comex,2010,29.07315606,million tonnes
+Soybean (grain) Export,Comex,2015,54.32423818,million tonnes
+Soybean (grain) Export,Comex,2020,82.97342374,million tonnes
+Soybean (cake) Export,Comex,1995,10.01301896,million tonnes
+Soybean (cake) Export,Comex,2000,9.342775786,million tonnes
+Soybean (cake) Export,Comex,2005,14.38798925,million tonnes
+Soybean (cake) Export,Comex,2010,13.66609917,million tonnes
+Soybean (cake) Export,Comex,2015,14.82659638,million tonnes
+Soybean (cake) Export,Comex,2020,16.93791655,million tonnes
+Soybean (oil) Export,Comex,1995,1.122891453,million tonnes
+Soybean (oil) Export,Comex,2000,1.072964098,million tonnes
+Soybean (oil) Export,Comex,2005,2.6961241,million tonnes
+Soybean (oil) Export,Comex,2010,1.563760725,million tonnes
+Soybean (oil) Export,Comex,2015,1.669879582,million tonnes
+Soybean (oil) Export,Comex,2020,1.109714591,million tonnes
+Corn Export,Comex,1995,0.358168746,million tonnes
+Corn Export,Comex,2000,0.006689326,million tonnes
+Corn Export,Comex,2005,1.071415918,million tonnes
+Corn Export,Comex,2010,10.81873294,million tonnes
+Corn Export,Comex,2015,28.92387907,million tonnes
+Corn Export,Comex,2020,34.43193714,million tonnes
+Beef Export,Comex,1995,0.052383526,million tonnes
+Beef Export,Comex,2000,0.188380864,million tonnes
+Beef Export,Comex,2005,1.082039813,million tonnes
+Beef Export,Comex,2010,0.949093338,million tonnes
+Beef Export,Comex,2015,1.071611915,million tonnes
+Beef Export,Comex,2020,1.724404225,million tonnes
+Wheat Import,Comex,1995,4.363135192,million tonnes
+Wheat Import,Comex,2000,7.77880742,million tonnes
+Wheat Import,Comex,2005,5.055041289,million tonnes
+Wheat Import,Comex,2010,7.003953264,million tonnes
+Wheat Import,Comex,2015,5.521410696,million tonnes
+Wheat Import,Comex,2020,6.458882005,million tonnes
+Wheat Import,FAOSTAT,1995,6.135235,million tonnes
+Wheat Import,FAOSTAT,2000,7.523008,million tonnes
+Wheat Import,FAOSTAT,2005,4.988139,million tonnes
+Wheat Import,FAOSTAT,2010,6.323216,million tonnes
+Wheat Import,FAOSTAT,2015,5.17043931,million tonnes
+Wheat Import,FAOSTAT,2020,6.15992581,million tonnes
+Wheat Import,MAPA,2025,6.08,million tonnes
+Wheat Import,MAPA,2030,6.106,million tonnes
+Wheat Import,MAPA,2035,6.106,million tonnes
+Soybean (all) Export,FAOSTAT,1995,16.856484,million tonnes
+Soybean (all) Export,FAOSTAT,2000,21.979443,million tonnes
+Soybean (all) Export,FAOSTAT,2005,39.553806,million tonnes
+Soybean (all) Export,FAOSTAT,2010,44.301575,million tonnes
+Soybean (all) Export,FAOSTAT,2015,70.82084911,million tonnes
+Soybean (all) Export,FAOSTAT,2020,101.021138,million tonnes
+Soybean (grain) Export,FAOSTAT,1995,3.492525,million tonnes
+Soybean (grain) Export,FAOSTAT,2000,11.51726,million tonnes
+Soybean (grain) Export,FAOSTAT,2005,22.435072,million tonnes
+Soybean (grain) Export,FAOSTAT,2010,29.0732,million tonnes
+Soybean (grain) Export,FAOSTAT,2015,54.3242382,million tonnes
+Soybean (grain) Export,FAOSTAT,2020,82.97341318,million tonnes
+Soybean (grain) Export,MAPA,2025,104.55,million tonnes
+Soybean (grain) Export,MAPA,2030,117.911,million tonnes
+Soybean (grain) Export,MAPA,2035,130.767,million tonnes
+Soybean (cake) Export,FAOSTAT,1995,11.6,million tonnes
+Soybean (cake) Export,FAOSTAT,2000,9.389189,million tonnes
+Soybean (cake) Export,FAOSTAT,2005,14.42168,million tonnes
+Soybean (cake) Export,FAOSTAT,2010,13.668599,million tonnes
+Soybean (cake) Export,FAOSTAT,2015,14.82666238,million tonnes
+Soybean (cake) Export,FAOSTAT,2020,16.9379157,million tonnes
+Soybean (cake) Export,MAPA,2025,20.654,million tonnes
+Soybean (cake) Export,MAPA,2030,22.013,million tonnes
+Soybean (cake) Export,MAPA,2035,23.263,million tonnes
+Soybean (oil) Export,FAOSTAT,1995,1.763959,million tonnes
+Soybean (oil) Export,FAOSTAT,2000,1.072994,million tonnes
+Soybean (oil) Export,FAOSTAT,2005,2.697054,million tonnes
+Soybean (oil) Export,FAOSTAT,2010,1.559776,million tonnes
+Soybean (oil) Export,FAOSTAT,2015,1.66994853,million tonnes
+Soybean (oil) Export,FAOSTAT,2020,1.10980915,million tonnes
+Soybean (oil) Export,MAPA,2025,1.391,million tonnes
+Soybean (oil) Export,MAPA,2030,1.373,million tonnes
+Soybean (oil) Export,MAPA,2035,1.355,million tonnes
+Corn Export,FAOSTAT,1995,0.011046,million tonnes
+Corn Export,FAOSTAT,2000,0.006699,million tonnes
+Corn Export,FAOSTAT,2005,1.070016,million tonnes
+Corn Export,FAOSTAT,2010,10.815275,million tonnes
+Corn Export,FAOSTAT,2015,28.92395145,million tonnes
+Corn Export,FAOSTAT,2020,34.43193609,million tonnes
+Corn Export,MAPA,2025,47.187,million tonnes
+Corn Export,MAPA,2030,49.121,million tonnes
+Corn Export,MAPA,2035,58.29,million tonnes
+Beef Export,FAOSTAT,1995,0.0375,million tonnes
+Beef Export,FAOSTAT,2000,0.18865596,million tonnes
+Beef Export,FAOSTAT,2005,1.085589,million tonnes
+Beef Export,FAOSTAT,2010,0.951255,million tonnes
+Beef Export,FAOSTAT,2015,1.07911802,million tonnes
+Beef Export,FAOSTAT,2020,1.72440319,million tonnes
+Beef Export,MAPA,2025,3.608,million tonnes
+Beef Export,MAPA,2030,4.126,million tonnes
+Beef Export,MAPA,2035,4.54,million tonnes

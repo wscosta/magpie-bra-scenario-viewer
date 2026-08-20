@@ -376,12 +376,84 @@ others_map <- list(
   "Protected Area"  = list(df_type = "Protected Area",  hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Area (Mha)", scale = 1, variable = "Sum of Resources|Land Cover Conserved|{class}|+|Protected across 7 land classes")
 )
 
+# Trade tab — nested Type ("Exports"/"Imports") -> Product -> cfg, since each
+# Type has its own distinct product list (unlike every other tmap in this
+# app, which is flat). Every leaf cfg has the same shape as landuse_map/
+# livestock_map's entries (df_type/hist_type/hist_source/has_hist/y_label/
+# scale/variable), so the generic get_scen()/get_hist_cfg()/make_tbl()/
+# make_rdiff()/calc_y_range_all() all work unchanged — only the MAPA
+# projection layer (get_trade_projection() etc., below) is Trade-specific.
+#
+# report.rds's Trade|Exports|.../Trade|Imports|... variables are in Mt DM/yr
+# (dry matter) — `scale = 1/(1-moisture)` converts to fresh/product weight to
+# match Comex/FAOSTAT/MAPA (all in standard trade-statistics product weight),
+# same formula as crops_cfg's per-crop `moisture` field and livestock_map's
+# Ruminant Meat. Soybean/Maize reuse crops_cfg's own already-IPCC-sourced
+# moisture values directly (not retyped) so the two can't drift apart.
+#
+# No dedicated "Wheat" report.rds variable exists — MAgPIE only reports the
+# broader "Temperate cereals" (wheat + barley + rye etc.). Used as a proxy
+# per explicit user request, after confirming the 2020 BRA_default value
+# (6.74 Mt DM, ≈7.57 Mt fresh once DM-converted) tracks the real Wheat
+# Import/Comex historical row (~6.46 Mt) closely — Brazil's temperate-cereal
+# imports are overwhelmingly wheat in practice. Flagged in the `variable`
+# tooltip text so a user hovering (i) sees it's a proxy, not an exact match.
+# moisture = 0.11 for both Wheat and Rice — IPCC 2006 GL Vol.4 Ch.11 Table
+# 11.2's "Wheat" row (DRY = 0.89, cross-checked via web search, not a primary-
+# source PDF read like the other crops_cfg factors — flagged here since it's
+# a slightly lower-confidence sourcing than those) is identical to Rice's own
+# already-established value in this app (crops_cfg[["Rice"]]$moisture).
+#
+# Rice Import has no historical data yet (has_hist = FALSE, hist_type = NA) —
+# per explicit user request, included anyway so the scenario-only line is
+# there once historical data is added later (just set hist_type/hist_source/
+# has_hist on this one entry, nothing else needs to change).
+TRADE_HIST_SOURCE <- "Comex"   # Brazil's own official foreign-trade statistics —
+                                # primary source, same "domestic source first"
+                                # convention as IBGE elsewhere in this app.
+TRADE_PROJ_SOURCE <- "MAPA"    # Brazil's Ministry of Agriculture's own forward
+                                # projections (2025/2030/2035) — a separate
+                                # "Projections (MAPA)" trace/row, never folded
+                                # into "Historical" (see get_trade_projection()).
+trade_map <- list(
+  "Exports" = list(
+    "Soybean" = list(df_type = "Soybean Export", hist_type = "Soybean (grain) Export",
+                     hist_source = TRADE_HIST_SOURCE, has_hist = TRUE, y_label = "Export (Mt)",
+                     scale = 1/(1 - crops_cfg[["Soybean"]]$moisture),
+                     variable = "Trade|Exports|Crops|Oil crops|+|Soybean"),
+    "Maize"   = list(df_type = "Maize Export", hist_type = "Corn Export",
+                     hist_source = TRADE_HIST_SOURCE, has_hist = TRUE, y_label = "Export (Mt)",
+                     scale = 1/(1 - crops_cfg[["Maize"]]$moisture),
+                     variable = "Trade|Exports|Crops|Cereals|+|Maize"),
+    "Beef"    = list(df_type = "Beef Export", hist_type = "Beef Export",
+                     hist_source = TRADE_HIST_SOURCE, has_hist = TRUE, y_label = "Export (Mt)",
+                     scale = 1/(1 - 0.5),
+                     variable = "Trade|Exports|Livestock products|+|Ruminant meat"),
+    # No historical row yet (added 2026-08-20, per explicit user request,
+    # after the rest of this tab already shipped) — same has_hist = FALSE
+    # treatment as Rice Import below.
+    "Rice"    = list(df_type = "Rice Export", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Export (Mt)", scale = 1/(1 - crops_cfg[["Rice"]]$moisture),
+                     variable = "Trade|Exports|Crops|Cereals|+|Rice")
+  ),
+  "Imports" = list(
+    "Wheat" = list(df_type = "Wheat Import", hist_type = "Wheat Import",
+                   hist_source = TRADE_HIST_SOURCE, has_hist = TRUE, y_label = "Import (Mt)",
+                   scale = 1/(1 - 0.11),
+                   variable = "Trade|Imports|Crops|Cereals|+|Temperate cereals (proxy for Wheat — no dedicated MAgPIE variable, see trade_map's own comment)"),
+    "Rice"  = list(df_type = "Rice Import", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                   y_label = "Import (Mt)", scale = 1/(1 - 0.11),
+                   variable = "Trade|Imports|Crops|Cereals|+|Rice")
+  )
+)
+
 # Keep only classes whose df_type is present in df_magpie
 filter_map <- function(m) m[sapply(m, function(cfg) cfg$df_type %in% available_types)]
 landuse_map   <- filter_map(landuse_map)
 emiss_map     <- filter_map(emiss_map)
 livestock_map <- filter_map(livestock_map)
 others_map    <- filter_map(others_map)
+trade_map     <- lapply(trade_map, filter_map)
 crops_cfg     <- crops_cfg[sapply(crops_cfg, function(cfg)
   cfg$area_df %in% available_types && cfg$prod_df %in% available_types)]
 
@@ -894,6 +966,112 @@ make_rdiff <- function(cfg, folders) {
     })
     pct       <- (vals - hist_vals) / hist_vals * 100
     rows[[s]] <- vapply(pct, color_rel_val, character(1))
+  }
+  df <- as.data.frame(do.call(rbind, rows))
+  colnames(df) <- as.character(years)
+  cbind(` ` = rownames(df), df, stringsAsFactors = FALSE)
+}
+
+# ── Trade: MAPA projections (2025/2030/2035, plus an optional extrapolated ──
+# 2050 point) — the one piece of Trade-tab logic with no analogue elsewhere
+# in this app, since get_scen()/get_hist_cfg()/make_tbl()/make_rdiff() above
+# are all reused as-is for Trade's scenario/historical data (see trade_map's
+# own comment for why that works).
+get_trade_projection <- function(cfg, x_max) {
+  if (is.null(cfg$hist_type) || is.na(cfg$hist_type))
+    return(tibble(year = integer(), value = numeric(), extrapolated = logical()))
+  real <- df_hist %>%
+    filter(type == cfg$hist_type, source == TRADE_PROJ_SOURCE, year <= x_max) %>%
+    mutate(value = as.numeric(value)) %>%
+    arrange(year) %>%
+    mutate(extrapolated = FALSE) %>%
+    select(year, value, extrapolated)
+
+  # Extend MAPA's own trend out to 2050 via linear regression on its real
+  # points (2025/2030/2035) — an OLS fit through all of them captures the
+  # growth rate across every interval, not just the last one. Flagged
+  # `extrapolated = TRUE` so the hover text can distinguish it from MAPA's
+  # own published figures.
+  if (x_max >= 2050 && nrow(real) >= 2 && !(2050 %in% real$year)) {
+    fit      <- lm(value ~ year, data = real)
+    val_2050 <- unname(predict(fit, newdata = data.frame(year = 2050)))
+    real <- bind_rows(real, tibble(year = 2050, value = val_2050, extrapolated = TRUE))
+  }
+  real
+}
+
+# Discrete future anchor points, always rendered as markers regardless of
+# chart_type (isolated reference points, not a continuous series meant to
+# look like a line/bar/area). Salmon, translucent diamonds.
+add_projection_trace <- function(p, proj_data, unit_label = "Mt") {
+  if (nrow(proj_data) == 0) return(p)
+  trace_name     <- "Projections (MAPA)"
+  proj_data$note <- ifelse(proj_data$extrapolated, " (extrapolated from 2025-35 trend)", "")
+  hover <- paste0("%{x}: <b>%{y:.2f} ", unit_label, "</b>%{customdata}<extra>", trace_name, "</extra>")
+  add_trace(p, data = proj_data, x = ~year, y = ~value, customdata = ~note,
+            type = "scatter", mode = "markers", name = trace_name,
+            marker = list(color = hex_to_rgba("#FA8072", 0.55), size = 10, symbol = "diamond",
+                          line = list(color = "#C0392B", width = 1)),
+            hovertemplate = hover)
+}
+
+calc_trade_y_range <- function(cfg, folders, x_max, zero_base = TRUE) {
+  scen_vals <- bind_rows(lapply(folders, get_scen, cfg = cfg, x_max = x_max))$value
+  hist_vals <- get_hist_cfg(cfg, x_max)$value
+  proj_vals <- get_trade_projection(cfg, x_max)$value
+  all_vals  <- c(scen_vals, hist_vals, proj_vals)
+  if (length(all_vals) == 0 || all(is.na(all_vals))) return(c(0, 1))
+  pad   <- diff(range(all_vals, na.rm = TRUE)) * 0.05
+  y_min <- if (zero_base && min(all_vals, na.rm = TRUE) >= 0) 0 else min(all_vals, na.rm = TRUE) - pad
+  c(y_min, max(all_vals, na.rm = TRUE) + pad)
+}
+
+make_trade_plot <- function(display_name, cfg, folders, x_max, y_range, chart_type) {
+  hist_data <- get_hist_cfg(cfg, x_max)
+  p         <- plot_ly()
+
+  for (s in folders) {
+    dat   <- get_scen(cfg, s, x_max)
+    col   <- scenario_colors[[s]]
+    hover <- paste0("%{x}: <b>%{y:.2f}</b><extra>", s, "</extra>")
+    p <- add_scenario_trace(p, dat, s, col, chart_type, hover)
+  }
+
+  if (nrow(hist_data) > 0) {
+    hn  <- paste0("Historical (", cfg$hist_source, ")")
+    hov <- paste0("%{x}: <b>%{y:.2f}</b><extra>", hn, "</extra>")
+    p   <- add_hist_trace(p, hist_data, hn, chart_type, hov)
+  }
+  p <- add_projection_trace(p, get_trade_projection(cfg, x_max), "Mt")
+
+  base_layout(p, display_name, x_max = x_max, y_range = y_range, y_label = cfg$y_label,
+              barmode = if (chart_type == "Bar chart") "group" else NULL,
+              x_min   = get_year_min(cfg))
+}
+
+# make_tbl() plus an optional "Projections (MAPA)" row when MAPA data exists
+# for this product — everything else identical to make_tbl().
+make_trade_tbl <- function(cfg, folders, x_max) {
+  years <- seq(get_year_min(cfg), x_max, 5)
+  rows  <- list()
+  for (s in folders) {
+    dat      <- get_scen(cfg, s, x_max)
+    rows[[s]] <- sapply(years, function(y) {
+      v <- dat$value[dat$year == y]; if (length(v) == 0) NA_real_ else v[1]
+    })
+  }
+  if (cfg$has_hist) {
+    hd <- get_hist_cfg(cfg, min(x_max, 2020))
+    rows[["Historical"]] <- sapply(years, function(y) {
+      if (y > 2020) return(NA_real_)
+      v <- hd$value[hd$year == y]; if (length(v) == 0) NA_real_ else v[1]
+    })
+  }
+  proj_data <- get_trade_projection(cfg, x_max)
+  if (nrow(proj_data) > 0) {
+    rows[["Projections (MAPA)"]] <- sapply(years, function(y) {
+      v <- proj_data$value[proj_data$year == y]; if (length(v) == 0) NA_real_ else v[1]
+    })
   }
   df <- as.data.frame(do.call(rbind, rows))
   colnames(df) <- as.character(years)
@@ -1873,6 +2051,124 @@ make_crops_server <- function(input, output, session) {
       if (region_r() == "Biomes") make_biome_crop_tbl(crop_r(), folders_r(), x_max_r())
       else make_crops_tbl(crop_r(), indicator_r(), folders_r(), x_max_r()),
       file, row.names = FALSE)
+  )
+}
+
+# ── Trade sidebar UI ──────────────────────────────────────────────────────────
+trade_sidebar_ui <- function() {
+  first_type <- names(trade_map)[1]
+  first_prod <- names(trade_map[[first_type]])[1]
+  tagList(
+    scenario_switches_ui("tr"),
+    selectInput("tr_type", "Type", choices = names(trade_map), selected = first_type),
+    tags$div(class = "var-info-label-row",
+      tags$label("Product", class = "control-label"),
+      tooltip(
+        tags$i(class = "fas fa-circle-info var-info-icon"),
+        var_tooltip_text(trade_map[[first_type]][[first_prod]]$variable),
+        id = "tr_var_tooltip", placement = "right"
+      )
+    ),
+    selectInput("tr_product", NULL,
+                choices = names(trade_map[[first_type]]), selected = first_prod),
+    div(class = "years-group",
+        tags$label("Years", class = "control-label"),
+        input_switch("tr_years", "Calibration Only", value = FALSE)),
+    div(class = "scale-group",
+        tags$label("Scale", class = "control-label"),
+        input_switch("tr_zero", "Start y-axis at zero", value = TRUE)),
+    chart_type_ui("tr")
+  )
+}
+
+# ── Trade server ──────────────────────────────────────────────────────────────
+make_trade_server <- function(input, output, session) {
+  # Product choices depend on Type (Exports/Imports have disjoint product
+  # lists) — reset to that Type's first product whenever Type changes, same
+  # pattern as the sister project's own Trade tab.
+  observeEvent(input$tr_type, {
+    choices <- names(trade_map[[input$tr_type]])
+    updateSelectInput(session, "tr_product", choices = choices, selected = choices[1])
+  })
+
+  x_max_r   <- reactive({ if (isTRUE(input$tr_years)) 2020L else 2050L })
+  folders_r <- reactive(get_selected_scenarios_r(input, "tr"))
+  type_r    <- reactive(input$tr_type)
+  product_r <- reactive(input$tr_product)
+  cfg_r     <- reactive({
+    req(type_r() %in% names(trade_map), product_r() %in% names(trade_map[[type_r()]]))
+    trade_map[[type_r()]][[product_r()]]
+  })
+  y_range_r <- reactive(calc_trade_y_range(cfg_r(), folders_r(), x_max_r(), isTRUE(input$tr_zero)))
+
+  # (i) tooltip depends on both Type and Product (Type selects which nested
+  # list Product is looked up in) — same two-dependency pattern as the Crops
+  # tab's own (Crop, Indicator) tooltip.
+  observeEvent(list(type_r(), product_r()), {
+    req(type_r() %in% names(trade_map), product_r() %in% names(trade_map[[type_r()]]))
+    update_tooltip("tr_var_tooltip", var_tooltip_text(cfg_r()$variable), session = session)
+  }, ignoreInit = TRUE)
+
+  output$tr_ui <- renderUI({
+    calib <- isTRUE(input$tr_years)
+    cfg   <- cfg_r()
+    req(cfg)
+    display_name <- paste0(product_r(), " ", type_r())
+    tbl_title <- paste0(display_name, " (", cfg$y_label, ")")
+    dl <- downloadButton("tr_dl", "CSV",
+                         style = "padding:2px 8px; font-size:11px; height:24px; line-height:20px;")
+
+    tbl_block <- tagList(
+      div(style = "display:flex; align-items:center; gap:8px;", strong(tbl_title), dl),
+      div(style = "overflow-x:auto; margin-top:6px; font-size:11px;",
+          tableOutput("tr_tbl"))
+    )
+
+    right_col <- if (calib && cfg$has_hist) {
+      tagList(
+        tbl_block,
+        strong("Relative Difference vs Historical (%)"),
+        div(style = "overflow-x:auto; margin-top:6px; font-size:11px;",
+            tableOutput("tr_rdiff")),
+        DIFF_LEGEND
+      )
+    } else {
+      tbl_block
+    }
+
+    chart_out <- plotlyOutput("tr_plot", height = "460px")
+    if (calib) fluidRow(column(6, chart_out), column(6, right_col))
+    else        tagList(fluidRow(column(6, chart_out)), fluidRow(column(12, right_col)))
+  })
+
+  output$tr_plot <- renderPlotly({
+    req(length(folders_r()) > 0)
+    make_trade_plot(paste0(product_r(), " ", type_r()), cfg_r(), folders_r(), x_max_r(),
+                    y_range_r(), input$tr_chart)
+  })
+
+  output$tr_tbl <- renderTable({
+    req(length(folders_r()) > 0)
+    df <- make_trade_tbl(cfg_r(), folders_r(), x_max_r())
+    df[] <- lapply(df, function(col) {
+      nums <- suppressWarnings(as.numeric(col))
+      if (any(!is.na(nums))) ifelse(is.na(nums), NA_character_, sprintf("%.2f", nums)) else col
+    })
+    df
+  }, sanitize.text.function = identity, na = "",
+     striped = TRUE, hover = TRUE, bordered = TRUE)
+
+  output$tr_rdiff <- renderTable({
+    req(length(folders_r()) > 0, cfg_r()$has_hist)
+    make_rdiff(cfg_r(), folders_r())
+  }, sanitize.text.function = identity, na = "",
+     striped = TRUE, hover = TRUE, bordered = TRUE)
+
+  output$tr_dl <- downloadHandler(
+    filename = function() paste0("Trade_", type_r(), "_", gsub("[^A-Za-z0-9]", "_", product_r()),
+                                 "_", format(Sys.Date(), "%Y%m%d"), ".csv"),
+    content  = function(file) write.csv(make_trade_tbl(cfg_r(), folders_r(), x_max_r()),
+                                        file, row.names = FALSE)
   )
 }
 
@@ -4078,6 +4374,10 @@ ui <- page_navbar(
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lv", livestock_map, "Product", show_var_info = TRUE)),
                    uiOutput("lv_ui"))),
 
+  nav_panel(HTML("&#x1F6A2; Trade"),
+    layout_sidebar(sidebar = sidebar(trade_sidebar_ui()),
+                   uiOutput("tr_ui"))),
+
   nav_panel(HTML("&#x1F4CB; Others"),
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("ot", others_map, "Indicator", show_var_info = TRUE)),
                    uiOutput("ot_ui"))),
@@ -4129,7 +4429,7 @@ ui <- page_navbar(
 TAB_SCENARIO_SETS <- list(
   lu = available_scenarios, em = available_scenarios,
   cr = available_scenarios, lv = available_scenarios, luc = available_scenarios,
-  ot = available_scenarios,
+  ot = available_scenarios, tr = available_scenarios,
   mp = mz_scenarios, df = mz_scenarios, cm = mz_crop_scenarios
 )
 
@@ -4168,6 +4468,7 @@ server <- function(input, output, session) {
   make_tab_server("em", emiss_map,     input, output, session, tbl_prefix = "Emissions")
   make_crops_server(input, output, session)
   make_tab_server("lv", livestock_map, input, output, session)
+  make_trade_server(input, output, session)
   make_tab_server("ot", others_map,    input, output, session)
   make_luc_server(input, output, session)
   make_maps_server(input, output, session)
