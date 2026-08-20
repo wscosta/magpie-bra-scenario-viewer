@@ -54,6 +54,19 @@ mif_var_map <- c(
   "Trade|Exports|Crops|Cereals|+|Rice"                                                     = "Rice Export",
   "Trade|Imports|Crops|Cereals|+|Temperate cereals"                                        = "Wheat Import",
   "Trade|Imports|Crops|Cereals|+|Rice"                                                     = "Rice Import",
+  # Net Trade (Mt DM/yr, Export - Import, verified exact) and Self-Sufficiency
+  # (dimensionless ratio, Production/Consumption — report.rds's own unit is
+  # literally "1") — 2 more Trade Types, same 5 products as above.
+  "Trade|Net-Trade|Crops|Oil crops|+|Soybean"                                              = "Soybean Net-Trade",
+  "Trade|Net-Trade|Crops|Cereals|+|Maize"                                                  = "Maize Net-Trade",
+  "Trade|Net-Trade|Livestock products|+|Ruminant meat"                                     = "Beef Net-Trade",
+  "Trade|Net-Trade|Crops|Cereals|+|Rice"                                                   = "Rice Net-Trade",
+  "Trade|Net-Trade|Crops|Cereals|+|Temperate cereals"                                      = "Wheat Net-Trade",
+  "Trade|Self-sufficiency|Crops|Oil crops|Soybean"                                         = "Soybean Self-Sufficiency",
+  "Trade|Self-sufficiency|Crops|Cereals|Maize"                                             = "Maize Self-Sufficiency",
+  "Trade|Self-sufficiency|Livestock products|Ruminant meat"                                = "Beef Self-Sufficiency",
+  "Trade|Self-sufficiency|Crops|Cereals|Rice"                                              = "Rice Self-Sufficiency",
+  "Trade|Self-sufficiency|Crops|Cereals|Temperate cereals"                                 = "Wheat Self-Sufficiency",
   # Meat demand, per species (Mt DM/yr) — summed into "Meat Demand" below.
   "Demand|Food|Livestock products|+|Ruminant meat"                                         = "Ruminant Meat Demand",
   "Demand|Food|Livestock products|+|Pig meat"                                              = "Pig Meat Demand",

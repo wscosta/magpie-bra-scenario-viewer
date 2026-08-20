@@ -444,6 +444,55 @@ trade_map <- list(
     "Rice"  = list(df_type = "Rice Import", hist_type = NA, hist_source = NA, has_hist = FALSE,
                    y_label = "Import (Mt)", scale = 1/(1 - 0.11),
                    variable = "Trade|Imports|Crops|Cereals|+|Rice")
+  ),
+  # Net Trade and Self-Sufficiency (added 2026-08-20, a turn after Exports/
+  # Imports shipped, per a request relayed to the user — "me pediram para
+  # adicionar... a net trade e self-sufficiency"): unlike Exports/Imports,
+  # report.rds has both for all 5 products (Soybean/Maize/Beef/Wheat-proxy/
+  # Rice), confirmed via a direct report.rds check before implementing —
+  # so both Types list all 5, not a subset. Neither has historical data yet
+  # (has_hist = FALSE throughout) — Net-Trade can't be derived from what's
+  # already in histdatabrazil.csv either, since none of the 5 products have
+  # BOTH an Export and an Import Comex row to difference (Soybean/Maize/Beef
+  # only have Export, Wheat only has Import, Rice has neither).
+  "Net Trade" = list(
+    "Soybean" = list(df_type = "Soybean Net-Trade", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Net Trade (Mt)", scale = 1/(1 - crops_cfg[["Soybean"]]$moisture),
+                     variable = "Trade|Net-Trade|Crops|Oil crops|+|Soybean"),
+    "Maize"   = list(df_type = "Maize Net-Trade", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Net Trade (Mt)", scale = 1/(1 - crops_cfg[["Maize"]]$moisture),
+                     variable = "Trade|Net-Trade|Crops|Cereals|+|Maize"),
+    "Beef"    = list(df_type = "Beef Net-Trade", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Net Trade (Mt)", scale = 1/(1 - 0.5),
+                     variable = "Trade|Net-Trade|Livestock products|+|Ruminant meat"),
+    "Wheat"   = list(df_type = "Wheat Net-Trade", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Net Trade (Mt)", scale = 1/(1 - 0.11),
+                     variable = "Trade|Net-Trade|Crops|Cereals|+|Temperate cereals (proxy for Wheat — no dedicated MAgPIE variable, see trade_map's own comment)"),
+    "Rice"    = list(df_type = "Rice Net-Trade", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Net Trade (Mt)", scale = 1/(1 - 0.11),
+                     variable = "Trade|Net-Trade|Crops|Cereals|+|Rice")
+  ),
+  # Self-Sufficiency = Production / Consumption, a dimensionless ratio
+  # (report.rds's own unit is literally "1") — scale = 1 (no DM/fresh-weight
+  # conversion applies to a ratio), y_label "Ratio" not "(Mt)", and ref_line
+  # = 1 draws a dashed grey horizontal line at the self-sufficiency threshold
+  # (per explicit user request) via base_layout()'s new ref_line_y parameter.
+  "Self-Sufficiency" = list(
+    "Soybean" = list(df_type = "Soybean Self-Sufficiency", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Ratio", scale = 1, ref_line = 1,
+                     variable = "Trade|Self-sufficiency|Crops|Oil crops|Soybean"),
+    "Maize"   = list(df_type = "Maize Self-Sufficiency", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Ratio", scale = 1, ref_line = 1,
+                     variable = "Trade|Self-sufficiency|Crops|Cereals|Maize"),
+    "Beef"    = list(df_type = "Beef Self-Sufficiency", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Ratio", scale = 1, ref_line = 1,
+                     variable = "Trade|Self-sufficiency|Livestock products|Ruminant meat"),
+    "Wheat"   = list(df_type = "Wheat Self-Sufficiency", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Ratio", scale = 1, ref_line = 1,
+                     variable = "Trade|Self-sufficiency|Crops|Cereals|Temperate cereals (proxy for Wheat — no dedicated MAgPIE variable, see trade_map's own comment)"),
+    "Rice"    = list(df_type = "Rice Self-Sufficiency", hist_type = NA, hist_source = NA, has_hist = FALSE,
+                     y_label = "Ratio", scale = 1, ref_line = 1,
+                     variable = "Trade|Self-sufficiency|Crops|Cereals|Rice")
   )
 )
 
@@ -520,7 +569,8 @@ add_hist_trace <- function(p, hist_data, name, chart_type, hover) {
 # ── Shared layout helper ──────────────────────────────────────────────────────
 base_layout <- function(p, title_text, x_max, y_range,
                         y_label = "Area (Mha)", barmode = NULL, x_min = 1995L,
-                        zero_line = FALSE, legend_below = FALSE, show_legend = TRUE) {
+                        zero_line = FALSE, ref_line_y = NULL,
+                        legend_below = FALSE, show_legend = TRUE) {
   is_bar  <- !is.null(barmode)
   x_range <- if (is_bar) c(x_min - 4, x_max + 4) else c(x_min - 1, x_max + 1)
 
@@ -539,6 +589,15 @@ base_layout <- function(p, title_text, x_max, y_range,
   if (zero_line)
     shapes <- c(list(list(type = "line", xref = "paper", yref = "y",
                           x0 = 0, x1 = 1, y0 = 0, y1 = 0,
+                          line = list(color = "grey", dash = "dash", width = 1))),
+                shapes)
+  # Generic version of zero_line above, at an arbitrary y value — used by the
+  # Trade tab's Self-Sufficiency products to mark the y=1 "self-sufficient"
+  # threshold (a dimensionless ratio, not an area/mass series like every
+  # other zero_line user, so 0 isn't the meaningful reference point there).
+  if (!is.null(ref_line_y))
+    shapes <- c(list(list(type = "line", xref = "paper", yref = "y",
+                          x0 = 0, x1 = 1, y0 = ref_line_y, y1 = ref_line_y,
                           line = list(color = "grey", dash = "dash", width = 1))),
                 shapes)
   if (x_max > 2020 && !is_bar)
@@ -1046,7 +1105,7 @@ make_trade_plot <- function(display_name, cfg, folders, x_max, y_range, chart_ty
 
   base_layout(p, display_name, x_max = x_max, y_range = y_range, y_label = cfg$y_label,
               barmode = if (chart_type == "Bar chart") "group" else NULL,
-              x_min   = get_year_min(cfg))
+              x_min   = get_year_min(cfg), ref_line_y = cfg$ref_line)
 }
 
 # make_tbl() plus an optional "Projections (MAPA)" row when MAPA data exists
@@ -2165,7 +2224,8 @@ make_trade_server <- function(input, output, session) {
      striped = TRUE, hover = TRUE, bordered = TRUE)
 
   output$tr_dl <- downloadHandler(
-    filename = function() paste0("Trade_", type_r(), "_", gsub("[^A-Za-z0-9]", "_", product_r()),
+    filename = function() paste0("Trade_", gsub("[^A-Za-z0-9]", "_", type_r()), "_",
+                                 gsub("[^A-Za-z0-9]", "_", product_r()),
                                  "_", format(Sys.Date(), "%Y%m%d"), ".csv"),
     content  = function(file) write.csv(make_trade_tbl(cfg_r(), folders_r(), x_max_r()),
                                         file, row.names = FALSE)
