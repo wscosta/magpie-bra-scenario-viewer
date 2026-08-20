@@ -76,7 +76,12 @@ mif_var_map <- c(
   "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Manure applied to Croplands" = "N2O Manure Applied to Croplands CO2eq",
   "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Pasture"                 = "N2O Pasture CO2eq",
   "Emissions|N2O_GWP100AR6|Land|Peatland|+|Managed"                                        = "N2O Peatland CO2eq",
-  "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss" = "N2O Soil Organic Matter Loss CO2eq"
+  "Emissions|N2O_GWP100AR6|Land|Agriculture|Agricultural Soils|+|Soil Organic Matter Loss" = "N2O Soil Organic Matter Loss CO2eq",
+  # Total AFOLU (CO2 + CH4 + N2O, all in AR6 GWP-100 terms) — report.rds
+  # already provides this precomputed (Gt CO2e/yr), exactly equal to summing
+  # the CO2/CH4_GWP100AR6/N2O_GWP100AR6 AFOLU totals above after unit
+  # alignment (verified: ratio == 1 at every period).
+  "Emissions|GWP100AR6|Land"                                                               = "Total AFOLU CO2eq"
 )
 
 # ── Land Use Change tab: full land-transition matrix (Mha/yr) ────────────────

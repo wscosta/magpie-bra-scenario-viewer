@@ -189,12 +189,18 @@ GWP_AR6_N2O <- 273
 # two choices here are both meaningful, named states (not an ON/OFF with an
 # implied default), so a switch's single "labels only the ON state" idiom
 # didn't read clearly. CO2 AFOLU has nothing to convert, so it gets a single
-# locked choice; CH4/N2O classes get "CO₂ (t) GWP-AR6" (default) plus their
-# own native-gas choice.
-GAS_CO2EQ_LABEL <- "CO₂ (t) GWP-AR6"
+# locked choice ("CO₂ (t) GWP-AR6" — no "e", it's not an equivalent); CH4/N2O
+# classes get "CO₂e (t) GWP-AR6" (default, "e" = equivalent) plus their own
+# native-gas choice. Total AFOLU (cfg$co2eq_only) is already a sum expressed
+# in GWP terms with no native-gas equivalent at all, so it also gets a single
+# locked choice, but the CO2e one (unlike CO2 AFOLU's plain-CO2 lock).
+GAS_CO2_LABEL   <- "CO₂ (t) GWP-AR6"
+GAS_CO2EQ_LABEL <- "CO₂e (t) GWP-AR6"
 
 gas_choices_for <- function(cfg) {
-  if (is.null(cfg$df_type_co2eq)) return(GAS_CO2EQ_LABEL)
+  if (is.null(cfg$df_type_co2eq)) {
+    return(if (isTRUE(cfg$co2eq_only)) GAS_CO2EQ_LABEL else GAS_CO2_LABEL)
+  }
   native_label <- if (startsWith(cfg$df_type, "CH4")) "CH₄ (t)" else "N₂O (t)"
   c(GAS_CO2EQ_LABEL, native_label)
 }
@@ -232,6 +238,11 @@ emiss_map <- list(
                                              df_type_co2eq = "CH4 AFOLU CO2eq", variable_co2eq = "Emissions|CH4_GWP100AR6|Land", gwp_factor = GWP_AR6_CH4),
   "N₂O AFOLU"                         = list(df_type = "N2O AFOLU",                    hist_type = "N2O AFOLU",                    hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt N₂O/yr",  scale = 1, variable = "Emissions|N2O|Land",
                                              df_type_co2eq = "N2O AFOLU CO2eq", variable_co2eq = "Emissions|N2O_GWP100AR6|Land", gwp_factor = GWP_AR6_N2O),
+  # Total AFOLU = CO2 + CH4 + N2O, all in AR6 GWP-100 terms (report.rds's own
+  # precomputed sum, Gt CO2e/yr — see 01_process_data.R). No native-gas
+  # equivalent exists (it's a cross-gas sum), so the Gas radio is locked to
+  # the single CO2e choice via co2eq_only, unlike every other entry here.
+  "Total AFOLU"                       = list(df_type = "Total AFOLU CO2eq", hist_type = NA, hist_source = NA, has_hist = FALSE, y_label = "Gt CO₂e/yr", scale = 1, year_min = 2000L, zero_line = TRUE, variable = "Emissions|GWP100AR6|Land", co2eq_only = TRUE),
   "CH₄ Enteric Fermentation"          = list(df_type = "CH4 Enteric Fermentation",     hist_type = "CH4 Enteric Fermentation",     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Enteric fermentation",
                                              df_type_co2eq = "CH4 Enteric Fermentation CO2eq", variable_co2eq = "Emissions|CH4_GWP100AR6|Land|Agriculture|+|Enteric fermentation", gwp_factor = GWP_AR6_CH4),
   "CH₄ Rice"                          = list(df_type = "CH4 Rice",                     hist_type = "CH4 Rice",                     hist_source = "SEEG13", has_hist = TRUE, y_label = "Mt CH₄/yr",  scale = 1, variable = "Emissions|CH4|Land|Agriculture|+|Rice",
@@ -986,7 +997,7 @@ tab_sidebar_ui <- function(id, tmap, class_label = "Variable", default = names(t
     if (show_gas)
       radioButtons(paste0(id, "_gas"), "Gas",
                   choices = gas_choices_for(tmap[[default]]),
-                  selected = GAS_CO2EQ_LABEL),
+                  selected = gas_choices_for(tmap[[default]])[1]),
     div(class = "years-group",
         tags$label("Years", class = "control-label"),
         input_switch(paste0(id, "_years"), "Calibration Only", value = FALSE)),
@@ -1045,7 +1056,7 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
     if (paste0(id_, "_gas") %in% names(input))
       updateRadioButtons(session, paste0(id_, "_gas"),
                          choices = gas_choices_for(tmap_[[class_r()]]),
-                         selected = GAS_CO2EQ_LABEL)
+                         selected = gas_choices_for(tmap_[[class_r()]])[1])
   }, ignoreInit = TRUE)
 
   # Auto-uncheck "start at zero" when variable can be negative (zero_line = TRUE)

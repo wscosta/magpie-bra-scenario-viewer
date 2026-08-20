@@ -10,7 +10,7 @@ An interactive web application for exploring and comparing land-use scenarios pr
 |-----|-----------------|
 | 🏞️ **Land Use** | How forest, cropland, pastures, planted forest (Forestry) and other land categories change across scenarios, compared to historical data (MapBiomas, IBGE). Switch **Region** to break any class down by Brazil's 6 biomes |
 | 🔄 **Land Use Change** | Chord, Sankey or Stacked Bar view of land-cover conversions — where each class's area ended up between two years you pick, how much stayed the same, or a period-by-period breakdown of net change per class — one diagram per selected scenario, side by side |
-| 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change. **Gas** control switches CH₄/N₂O classes between CO₂-equivalent (AR6 GWP-100, default) and their native gas |
+| 💨 **Emissions** | CO₂, CH₄ and N₂O emissions from agriculture and land-use change, plus a combined **Total AFOLU** (all 3 gases, CO₂-equivalent). **Gas** control switches CH₄/N₂O classes between CO₂-equivalent (AR6 GWP-100, default) and their native gas |
 | 🌾 **Crops** | Area, production and yield for Soybean, Maize, Sugarcane, Rice, Beans and Cassava. Switch **Region** to break the **Area** indicator down by biome |
 | 🐄 **Livestock** | Ruminant meat production, plus total meat demand (Ruminant + Pig + Poultry) and meat demand per capita |
 | 📋 **Others** | Miscellaneous indicators that don't fit an existing tab — Nitrogen Use Efficiency (Cropland), Population and Protected Area |
@@ -41,10 +41,11 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 - **Stacked Bar** shows, for each 5-year period, how much each class changed compared to the *previous* period (not cumulative since 1995) — positive bars above the zero line, negative below, with a bold dotted zero line for an easy read. The class legend is shown once above the whole grid instead of repeating on every scenario's chart, and every scenario's y-axis shares the same scale (the one with the largest combined change sets it for everyone) so magnitudes are directly comparable
 - Class order: Primary Forest, Cropland, Pastures and Rangelands, Secondary Forest, Other Land, Urban Area, Planted Forest for Sankey; Chord and Stacked Bar each move Planted Forest elsewhere in that order (next to Primary Forest for Chord, after Pastures and Rangelands for Stacked Bar) to avoid crowding small classes together
 
-### 💨 Emissions — Gas (CO₂-equivalent / native)
-- **Gas** radio buttons sit between the Emission Class picker and Years — CO₂ AFOLU has nothing to convert (single locked choice); every CH₄/N₂O class gets **"CO₂ (t) GWP-AR6"** (default) plus its own native-gas choice ("CH₄ (t)" / "N₂O (t)")
+### 💨 Emissions — Gas (CO₂-equivalent / native) & Total AFOLU
+- **Total AFOLU** (4th Emission Class) shows CO₂ + CH₄ + N₂O combined into one AR6 GWP-100 series (`report.rds`'s own precomputed total) — since it's already a cross-gas sum, its Gas control is locked to the single CO₂-equivalent choice, no native-gas option
+- **Gas** radio buttons sit between the Emission Class picker and Years — CO₂ AFOLU has nothing to convert (single locked choice, **"CO₂ (t) GWP-AR6"**); every CH₄/N₂O class gets **"CO₂e (t) GWP-AR6"** (default, "e" = equivalent) plus its own native-gas choice ("CH₄ (t)" / "N₂O (t)")
 - CO₂-equivalent values use MAgPIE's own precomputed AR6 GWP-100 series from `report.rds` (not a flat multiply) — N₂O × 273, CH₄ × 27 (biogenic AR6 factor), per IPCC AR6 WG1 Ch.7
-- The historical (SEEG13) comparison stays visible in CO₂-equivalent mode too, scaled by the same AR6 factor
+- The historical (SEEG13) comparison stays visible in CO₂-equivalent mode too, scaled by the same AR6 factor (not available for Total AFOLU — no combined historical source)
 - Switching Emission Class resets Gas back to the CO₂-equivalent default
 
 ### 🌾 Crops — Region breakdown
