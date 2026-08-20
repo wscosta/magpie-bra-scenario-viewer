@@ -2835,7 +2835,9 @@ DEFOR_PERIODS <- list(
   "2000 → 2025" = c(start = 2000, end = 2025),
   "2000 → 2030" = c(start = 2000, end = 2030),
   "2000 → 2040" = c(start = 2000, end = 2040),
-  "2000 → 2050" = c(start = 2000, end = 2050)
+  "2000 → 2050" = c(start = 2000, end = 2050),
+  "2020 → 2040" = c(start = 2020, end = 2040),
+  "2020 → 2050" = c(start = 2020, end = 2050)
 )
 
 load_defor_raster <- function(folder, year_start, year_end) {
