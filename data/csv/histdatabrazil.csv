@@ -5,12 +5,6 @@ Pastures and Rangelands,LAPIG,2005,177.17,million ha
 Pastures and Rangelands,LAPIG,2010,179.22,million ha
 Pastures and Rangelands,LAPIG,2015,178.17,million ha
 Pastures and Rangelands,LAPIG,2020,177.24,million ha
-Forest,Mapbiomas,1995,568.0288629,million ha
-Forest,Mapbiomas,2000,552.0090547,million ha
-Forest,Mapbiomas,2005,535.2429602,million ha
-Forest,Mapbiomas,2010,527.4954576,million ha
-Forest,Mapbiomas,2015,521.4796658,million ha
-Forest,Mapbiomas,2020,513.1801345,million ha
 Ruminant Meat,FAOSTAT,1995,5.8445,million tonnes
 Ruminant Meat,FAOSTAT,2000,6.6796,million tonnes
 Ruminant Meat,FAOSTAT,2005,8.6974,million tonnes
@@ -269,3 +263,15 @@ Pastures and Rangelands,Mapbiomas,2005,163.819918275,million ha
 Pastures and Rangelands,Mapbiomas,2010,164.663318324,million ha
 Pastures and Rangelands,Mapbiomas,2015,163.108598623,million ha
 Pastures and Rangelands,Mapbiomas,2020,162.491407849,million ha
+Forest,Mapbiomas,1995,580.727773,million ha
+Forest,Mapbiomas,2000,564.252619,million ha
+Forest,Mapbiomas,2005,545.672775,million ha
+Forest,Mapbiomas,2010,536.937539,million ha
+Forest,Mapbiomas,2015,529.309049,million ha
+Forest,Mapbiomas,2020,520.943842,million ha
+Primary Forest,Mapbiomas,1995,567.135527,million ha
+Primary Forest,Mapbiomas,2000,545.412445,million ha
+Primary Forest,Mapbiomas,2005,521.726414,million ha
+Primary Forest,Mapbiomas,2010,508.546472,million ha
+Primary Forest,Mapbiomas,2015,497.128019,million ha
+Primary Forest,Mapbiomas,2020,485.643828,million ha

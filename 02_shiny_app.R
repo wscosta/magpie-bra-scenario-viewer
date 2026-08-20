@@ -145,7 +145,14 @@ landuse_map <- list(
   # in histdatabrazil.csv — that row was always Primary+Secondary-only too,
   # since Forestry has always had its own separate historical row).
   "Native Vegetation"       = list(df_type = "Native Vegetation",       hist_type = "Forest",                  hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Sum of Resources|Land Cover|Forest|Natural Forest|+|{Primary, Secondary} Forest"),
-  "Primary Forest"          = list(df_type = "Primary Forest",          hist_type = NA,                        hist_source = NA,           has_hist = FALSE, y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Primary Forest"),
+  # Historical: Mapbiomas "Native Vegetation" 5-class sum minus "Vegetação
+  # Secundária Consolidada" (build_primary_forest_hist.R, auxiliary/ CSVs) —
+  # a broader definition than MAgPIE's own model "Primary Forest" (any native
+  # vegetation not already known to be consolidated secondary regrowth, not
+  # a land-use-history-tracked "never cleared" state), so the scenario line
+  # and historical trace sit at noticeably different magnitudes — expected,
+  # not a bug, added 2026-08-20 per explicit user request.
+  "Primary Forest"          = list(df_type = "Primary Forest",          hist_type = "Primary Forest",          hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Primary Forest"),
   "Secondary Forest"        = list(df_type = "Secondary Forest",        hist_type = "Secondary Forest",        hist_source = "Mapbiomas", has_hist = TRUE,  y_label = "Area (Mha)",      scale = 1, variable = "Resources|Land Cover|Forest|Natural Forest|+|Secondary Forest"),
   # Planted forest stock (df_magpie "Planted Forest", already parsed in
   # 01_process_data.R for the LUC tab). Historical: Mapbiomas' "Agropecuária

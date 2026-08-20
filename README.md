@@ -29,6 +29,7 @@ Turning a scenario on or off in any sidebar — Land Use, Emissions, Crops, Live
 
 ### 🏞️ Land Use — Region breakdown
 - **Native Vegetation = Primary Forest + Secondary Forest only** (Forestry/planted forest is a separate class, always was on its own historical trace) — this applies to both the Country chart and the Biomes breakdown below
+- **Primary Forest now has a historical comparison too** (Mapbiomas) — derived as total native vegetation minus consolidated secondary vegetation. It sits well above the scenario line's own values, since it's a broader concept (any forest not already flagged as consolidated regrowth) than the model's own "never cleared" definition — expected, not an error
 - The **Region** switch (Country / Biomes) appears right after **Years** in the Land Use sidebar
 - **Country** is the usual national time series; **Biomes** splits the selected class into 6 side-by-side mini-charts (Amazon, Atlantic Forest, Caatinga, Cerrado, Pampa, Pantanal), one line/bar per scenario in each
 - The table below switches too: rows are grouped by biome (all selected scenarios together), with a **Total** row per scenario at the end — always equal to the national value shown on the Country view
@@ -134,7 +135,7 @@ This may take a few minutes. Once finished, the app is ready to use.
 
 | Indicator | Source |
 |-----------|--------|
-| Forest, Secondary Forest & Forestry (Planted Forest) | MapBiomas |
+| Native Vegetation, Primary Forest, Secondary Forest & Forestry (Planted Forest) | MapBiomas |
 | Cropland | IBGE |
 | Pastures and Rangelands | MapBiomas |
 | Other Land & Urban area | MapBiomas |

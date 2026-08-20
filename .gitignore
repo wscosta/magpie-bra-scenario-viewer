@@ -19,5 +19,6 @@ build_biome_map_png.R
 build_ibge_cropland.R
 build_ibge_crops.R
 build_mapbiomas_landuse.R
+build_primary_forest_hist.R
 *.tmp.*
 auxiliary/
