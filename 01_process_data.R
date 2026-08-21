@@ -276,4 +276,13 @@ message("── Historical types: ", paste(sort(unique(df_hist$type)), collapse 
 dir.create("data/processed", showWarnings = FALSE, recursive = TRUE)
 saveRDS(df_magpie, "data/processed/df_magpie.rds")
 saveRDS(df_hist,   "data/processed/df_hist.rds")
-message("Saved: df_magpie.rds, df_hist.rds")
+
+# Signature of the files that determine df_magpie/df_hist's *content* (variable
+# mappings, historical rows) — lets 02_shiny_app.R's needs_reprocess() detect a
+# stale cache even when the set of scenario folders hasn't changed (e.g. this
+# script was updated in place over an existing data/processed/ cache).
+processing_source_files <- c("01_process_data.R", "data/csv/histdatabrazil.csv")
+source_hash <- paste(tools::md5sum(processing_source_files[file.exists(processing_source_files)]), collapse = "|")
+saveRDS(source_hash, "data/processed/source_hash.rds")
+
+message("Saved: df_magpie.rds, df_hist.rds, source_hash.rds")

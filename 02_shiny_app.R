@@ -10,17 +10,35 @@ suppressPackageStartupMessages(library(sf))
 suppressPackageStartupMessages(library(chorddiag))
 
 # ── Load processed data ───────────────────────────────────────────────────────
-# Reprocess whenever output/ folders differ from what is cached in df_magpie.rds
+# Reprocess whenever output/ folders differ from what is cached in df_magpie.rds,
+# OR the files that determine df_magpie/df_hist's *content* have changed since
+# the cache was built (01_process_data.R itself, histdatabrazil.csv) — comparing
+# only scenario folder names misses the case where this app's code was updated
+# in place over an old data/processed/ cache with the same scenario folders: the
+# stale cache is silently kept, a newly-added tab's types are missing from
+# df_magpie, and something downstream that indexes into an empty list errors out
+# (e.g. the Trade tab's first_type/first_prod lookup) instead of reprocessing.
 output_folders_available <- function() {
   dirs <- list.dirs("output", recursive = FALSE, full.names = FALSE)
   sort(dirs[file.exists(file.path("output", dirs, "report.rds"))])
 }
 
+processing_source_files <- c("01_process_data.R", "data/csv/histdatabrazil.csv")
+
+processing_source_hash <- function() {
+  existing <- processing_source_files[file.exists(processing_source_files)]
+  if (length(existing) == 0) return(NA_character_)
+  paste(tools::md5sum(existing), collapse = "|")
+}
+
 needs_reprocess <- function() {
   if (!file.exists("data/processed/df_magpie.rds") ||
-      !file.exists("data/processed/df_hist.rds")) return(TRUE)
-  cached <- sort(unique(readRDS("data/processed/df_magpie.rds")$folder))
-  !identical(output_folders_available(), cached)
+      !file.exists("data/processed/df_hist.rds") ||
+      !file.exists("data/processed/source_hash.rds")) return(TRUE)
+  cached_folders <- sort(unique(readRDS("data/processed/df_magpie.rds")$folder))
+  cached_hash    <- readRDS("data/processed/source_hash.rds")
+  !identical(output_folders_available(), cached_folders) ||
+    !identical(processing_source_hash(), cached_hash)
 }
 
 if (needs_reprocess()) source("01_process_data.R")
