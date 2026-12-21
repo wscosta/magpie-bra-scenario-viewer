@@ -22,3 +22,6 @@ build_mapbiomas_landuse.R
 build_primary_forest_hist.R
 *.tmp.*
 auxiliary/
+data_sources.csv
+cache/
+app_cache/

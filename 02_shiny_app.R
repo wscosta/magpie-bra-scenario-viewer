@@ -18,9 +18,23 @@ suppressPackageStartupMessages(library(chorddiag))
 # stale cache is silently kept, a newly-added tab's types are missing from
 # df_magpie, and something downstream that indexes into an empty list errors out
 # (e.g. the Trade tab's first_type/first_prod lookup) instead of reprocessing.
+#
+# Data source (see 00_data_sources.R): which folder the scenarios are read
+# from, and where this source's processed data and generated map PNGs are
+# cached. When this file is sourced on its own (no 00_data_sources.R), these
+# default to the original locations — output/, data/processed/ and maps/.
+if (!exists("SOURCE_OUTPUT_DIR"))    SOURCE_OUTPUT_DIR    <- "output"
+if (!exists("SOURCE_PROCESSED_DIR")) SOURCE_PROCESSED_DIR <- "data/processed"
+if (!exists("SOURCE_MAPS_DIR"))      SOURCE_MAPS_DIR      <- "maps"
+if (!exists("SOURCE_MAPS_URL"))      SOURCE_MAPS_URL      <- "maps"
+if (!exists("SOURCE_ID"))            SOURCE_ID            <- "default"
+if (!exists("DATA_SOURCES"))         DATA_SOURCES         <- NULL
+
+processed_file <- function(name) file.path(SOURCE_PROCESSED_DIR, name)
+
 output_folders_available <- function() {
-  dirs <- list.dirs("output", recursive = FALSE, full.names = FALSE)
-  sort(dirs[file.exists(file.path("output", dirs, "report.rds"))])
+  dirs <- list.dirs(SOURCE_OUTPUT_DIR, recursive = FALSE, full.names = FALSE)
+  sort(dirs[file.exists(file.path(SOURCE_OUTPUT_DIR, dirs, "report.rds"))])
 }
 
 processing_source_files <- c("01_process_data.R", "data/csv/histdatabrazil.csv")
@@ -31,19 +45,31 @@ processing_source_hash <- function() {
   paste(tools::md5sum(existing), collapse = "|")
 }
 
-needs_reprocess <- function() {
-  if (!file.exists("data/processed/df_magpie.rds") ||
-      !file.exists("data/processed/df_hist.rds") ||
-      !file.exists("data/processed/source_hash.rds")) return(TRUE)
-  cached_folders <- sort(unique(readRDS("data/processed/df_magpie.rds")$folder))
-  cached_hash    <- readRDS("data/processed/source_hash.rds")
-  !identical(output_folders_available(), cached_folders) ||
-    !identical(processing_source_hash(), cached_hash)
+# Size + modification time of every scenario's report.rds — catches a run that
+# was redone in place under the same folder name (common in a shared
+# output folder), which the folder-name comparison alone would miss.
+reports_signature <- function(folders = output_folders_available()) {
+  info <- file.info(file.path(SOURCE_OUTPUT_DIR, folders, "report.rds"))
+  paste(folders, info$size, format(info$mtime, "%Y%m%d%H%M%S"), collapse = "|")
 }
 
-if (needs_reprocess()) source("01_process_data.R")
-df_magpie <- readRDS("data/processed/df_magpie.rds")
-df_hist   <- readRDS("data/processed/df_hist.rds")
+needs_reprocess <- function() {
+  if (!file.exists(processed_file("df_magpie.rds")) ||
+      !file.exists(processed_file("df_hist.rds")) ||
+      !file.exists(processed_file("source_hash.rds")) ||
+      !file.exists(processed_file("reports_sig.rds"))) return(TRUE)
+  cached_folders <- sort(unique(readRDS(processed_file("df_magpie.rds"))$folder))
+  cached_hash    <- readRDS(processed_file("source_hash.rds"))
+  !identical(output_folders_available(), cached_folders) ||
+    !identical(processing_source_hash(), cached_hash) ||
+    !identical(reports_signature(), readRDS(processed_file("reports_sig.rds")))
+}
+
+# Run in its own environment (child of this one, so it sees SOURCE_*) so its
+# intermediate variables don't leak into the app.
+if (needs_reprocess()) source("01_process_data.R", local = new.env())
+df_magpie <- readRDS(processed_file("df_magpie.rds"))
+df_hist   <- readRDS(processed_file("df_hist.rds"))
 
 # Cell → biome reference mapping (see build_biome_mapping.R). Used by the
 # Region = "Biomes" breakdown on the Land Use tab.
@@ -687,7 +713,7 @@ build_biome_landuse <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .biome_land_cache)) return(get(key, envir = .biome_land_cache))
 
-  mz_path <- file.path("output", folder, "cell.land_0.5.mz")
+  mz_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.land_0.5.mz")
   if (is.null(magpie_biomes_mapping) || !file.exists(mz_path)) {
     agg <- tibble(year = integer(), code = character(), biome = character(), value = numeric())
     assign(key, agg, envir = .biome_land_cache)
@@ -865,8 +891,8 @@ build_biome_croparea <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .biome_crop_cache)) return(get(key, envir = .biome_crop_cache))
 
-  land_path  <- file.path("output", folder, "cell.land_0.5.mz")
-  share_path <- file.path("output", folder, "cell.croparea_0.5_share.mz")
+  land_path  <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.land_0.5.mz")
+  share_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.croparea_0.5_share.mz")
   if (is.null(magpie_biomes_mapping) || !file.exists(land_path) || !file.exists(share_path)) {
     agg <- tibble(year = integer(), crop = character(), biome = character(), value = numeric())
     assign(key, agg, envir = .biome_crop_cache)
@@ -2442,7 +2468,7 @@ MAPBIOMAS_CROP_MATCH <- c(
 )
 
 mz_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
-  file.exists(file.path("output", s, "cell.land_0.5.mz")))]
+  file.exists(file.path(SOURCE_OUTPUT_DIR, s, "cell.land_0.5.mz")))]
 
 shp_country  <- tryCatch(sf::st_set_crs(sf::st_read("data/shapefiles/brasil_wgs84.shp", quiet = TRUE), 4326),
                           error = function(e) NULL)
@@ -2461,7 +2487,7 @@ shp_amazonia <- tryCatch(sf::st_set_crs(sf::st_read("data/shapefiles/legal_amazo
 load_land_raster <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .land_cache)) return(get(key, envir = .land_cache))
-  mz_path <- file.path("output", folder, "cell.land_0.5.mz")
+  mz_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.land_0.5.mz")
   if (!file.exists(mz_path)) return(NULL)
   message("Reading land .mz: ", folder)
   land <- magclass::read.magpie(mz_path) * 1000   # Mha → 1000 ha
@@ -2867,9 +2893,18 @@ STATIC_MAP_OVERLAYS <- MAP_OVERLAY_GROUPS_DEFAULT   # States + Biomes, fixed
 # `gen_calls[[i]]` is a zero-arg closure that generates file_names[i] when
 # called; `detail_labels[i]` is the human-readable name shown while it runs
 # (e.g. "Cropland 2020").
+# Where a scenario's static map PNGs live on disk (map_dir) and the URL prefix
+# they're served under (map_url). The historical IBGE/MapBiomas layers don't
+# depend on the data source, so they always stay in the shared maps/ folder
+# (where the repository ships them); scenario maps go to the current data
+# source's own folder, so two sources with a same-named scenario never share
+# (or overwrite) each other's images.
+map_dir <- function(scen) if (scen %in% c(IBGE_SCEN, MAPBIOMAS_SCEN)) "maps" else SOURCE_MAPS_DIR
+map_url <- function(scen) if (scen %in% c(IBGE_SCEN, MAPBIOMAS_SCEN)) "maps" else SOURCE_MAPS_URL
+
 ensure_maps_ready <- function(scen, out_subdir, file_names, gen_calls, label,
                               detail_labels = file_names) {
-  out_dir <- file.path("maps", scen, out_subdir)
+  out_dir <- file.path(map_dir(scen), scen, out_subdir)
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
   files   <- file.path(out_dir, file_names)
   missing <- !file.exists(files)
@@ -2970,7 +3005,7 @@ ensure_land_maps_ready <- function(scen) {
   file_names <- paste0(scen, "_", gsub(" ", "_", combos$class), "_", combos$year, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cls <- combos$class[i]; yr <- combos$year[i]
-    function() generate_land_png(file.path("maps", scen, "landUse", file_names[i]),
+    function() generate_land_png(file.path(map_dir(scen), scen, "landUse", file_names[i]),
                                  scen, cls, yr, land_class_cfg[[cls]], STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(scen, "landUse", file_names, gen_calls, "Land Use",
@@ -2978,7 +3013,7 @@ ensure_land_maps_ready <- function(scen) {
 }
 
 static_land_img <- function(scen, cls, yr) {
-  tags$img(src = file.path("maps", scen, "landUse",
+  tags$img(src = file.path(map_url(scen), scen, "landUse",
                            paste0(scen, "_", gsub(" ", "_", cls), "_", yr, ".png")),
            class = "static-map-img")
 }
@@ -2996,7 +3031,7 @@ ensure_ibge_maps_ready <- function() {
   file_names <- paste0(IBGE_SCEN, "_Cropland_", yrs, ".png")
   gen_calls <- lapply(seq_along(yrs), function(i) {
     yr <- yrs[i]
-    function() generate_land_png(file.path("maps", IBGE_SCEN, "landUse", file_names[i]),
+    function() generate_land_png(file.path(map_dir(IBGE_SCEN), IBGE_SCEN, "landUse", file_names[i]),
                                  IBGE_SCEN, "Cropland", yr, land_class_cfg[["Cropland"]], STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(IBGE_SCEN, "landUse", file_names, gen_calls, "IBGE Historical",
@@ -3022,7 +3057,7 @@ ensure_mapbiomas_maps_ready <- function() {
   file_names <- paste0(MAPBIOMAS_SCEN, "_", gsub(" ", "_", combos$cls), "_", combos$yr, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cls <- combos$cls[i]; yr <- combos$yr[i]
-    function() generate_land_png(file.path("maps", MAPBIOMAS_SCEN, "landUse", file_names[i]),
+    function() generate_land_png(file.path(map_dir(MAPBIOMAS_SCEN), MAPBIOMAS_SCEN, "landUse", file_names[i]),
                                  MAPBIOMAS_SCEN, cls, yr, mapbiomas_class_cfg[[cls]], STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(MAPBIOMAS_SCEN, "landUse", file_names, gen_calls, "Mapbiomas C10",
@@ -3373,7 +3408,7 @@ ensure_defor_maps_ready <- function(scen) {
   }, character(1))
   gen_calls <- lapply(seq_along(periods), function(i) {
     pr <- DEFOR_PERIODS[[periods[i]]]
-    function() generate_defor_png(file.path("maps", scen, "deforestation", file_names[i]),
+    function() generate_defor_png(file.path(map_dir(scen), scen, "deforestation", file_names[i]),
                                   scen, pr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(scen, "deforestation", file_names, gen_calls, "Deforestation",
@@ -3382,7 +3417,7 @@ ensure_defor_maps_ready <- function(scen) {
 
 static_defor_img <- function(scen, period_label) {
   p <- DEFOR_PERIODS[[period_label]]
-  tags$img(src = file.path("maps", scen, "deforestation",
+  tags$img(src = file.path(map_url(scen), scen, "deforestation",
                            paste0(scen, "_Deforestation_", p["start"], "-", p["end"], ".png")),
            class = "static-map-img")
 }
@@ -3518,15 +3553,15 @@ crop_map_cfg <- list(
 )
 
 mz_crop_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
-  file.exists(file.path("output", s, "cell.land_0.5.mz")) &&
-  file.exists(file.path("output", s, "cell.croparea_0.5_share.mz")))]
+  file.exists(file.path(SOURCE_OUTPUT_DIR, s, "cell.land_0.5.mz")) &&
+  file.exists(file.path(SOURCE_OUTPUT_DIR, s, "cell.croparea_0.5_share.mz")))]
 
 .crop_share_cache <- new.env(parent = emptyenv())
 
 load_crop_share_raster <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .crop_share_cache)) return(get(key, envir = .crop_share_cache))
-  mz_path <- file.path("output", folder, "cell.croparea_0.5_share.mz")
+  mz_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.croparea_0.5_share.mz")
   if (!file.exists(mz_path)) return(NULL)
   message("Reading crop share .mz: ", folder)
   r <- as.SpatRaster(magclass::read.magpie(mz_path))
@@ -3704,7 +3739,7 @@ ensure_crop_maps_ready <- function(scen) {
   file_names <- paste0(scen, "_", combos$crop, "_Area_", combos$year, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cr <- combos$crop[i]; yr <- combos$year[i]
-    function() generate_crop_png(file.path("maps", scen, "crop", file_names[i]),
+    function() generate_crop_png(file.path(map_dir(scen), scen, "crop", file_names[i]),
                                  scen, cr, yr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(scen, "crop", file_names, gen_calls, "Crop",
@@ -3723,7 +3758,7 @@ ensure_ibge_crop_maps_ready <- function() {
   file_names <- paste0(IBGE_SCEN, "_", combos$crop, "_Area_", combos$year, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cr <- combos$crop[i]; yr <- combos$year[i]
-    function() generate_crop_png(file.path("maps", IBGE_SCEN, "crop", file_names[i]),
+    function() generate_crop_png(file.path(map_dir(IBGE_SCEN), IBGE_SCEN, "crop", file_names[i]),
                                  IBGE_SCEN, cr, yr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(IBGE_SCEN, "crop", file_names, gen_calls, "IBGE Historical Crops",
@@ -3748,7 +3783,7 @@ ensure_mapbiomas_crop_maps_ready <- function() {
   file_names <- paste0(MAPBIOMAS_SCEN, "_", combos$crop, "_Area_", combos$yr, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cr <- combos$crop[i]; yr <- combos$yr[i]
-    function() generate_crop_png(file.path("maps", MAPBIOMAS_SCEN, "crop", file_names[i]),
+    function() generate_crop_png(file.path(map_dir(MAPBIOMAS_SCEN), MAPBIOMAS_SCEN, "crop", file_names[i]),
                                  MAPBIOMAS_SCEN, cr, yr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(MAPBIOMAS_SCEN, "crop", file_names, gen_calls, "Mapbiomas C10 Crops",
@@ -3756,7 +3791,7 @@ ensure_mapbiomas_crop_maps_ready <- function() {
 }
 
 static_crop_img <- function(scen, crop_name, yr) {
-  tags$img(src = file.path("maps", scen, "crop",
+  tags$img(src = file.path(map_url(scen), scen, "crop",
                            paste0(scen, "_", crop_name, "_Area_", yr, ".png")),
            class = "static-map-img")
 }
@@ -3950,6 +3985,31 @@ addResourcePath("images", normalizePath("data/images", mustWork = FALSE))
 # throws "Couldn't normalize path in addResourcePath" at startup.
 dir.create("maps", showWarnings = FALSE)
 addResourcePath("maps", normalizePath("maps", mustWork = FALSE))
+if (!identical(SOURCE_MAPS_URL, "maps")) {
+  dir.create(SOURCE_MAPS_DIR, showWarnings = FALSE, recursive = TRUE)
+  addResourcePath(SOURCE_MAPS_URL, normalizePath(SOURCE_MAPS_DIR, mustWork = FALSE))
+}
+
+# "Data source" menu in the navbar — only when 00_data_sources.R found more
+# than one source. A plain <select> (not a Shiny input): picking a source
+# reloads the page with ?source=<id>, which is what loads that source's data.
+data_source_menu <- function() {
+  if (is.null(DATA_SOURCES) || nrow(DATA_SOURCES) < 2) return(NULL)
+  nav_item(
+    tags$div(class = "data-source-menu",
+      tags$label(`for` = "data_source_select", "Data source"),
+      tags$select(
+        id = "data_source_select", class = "form-select form-select-sm",
+        # Inline handlers resolve names against `document` first, so a bare
+        # `URL` here would be document.URL (a string) — hence window.location.
+        onchange = "window.location.search = '?source=' + encodeURIComponent(this.value);",
+        lapply(seq_len(nrow(DATA_SOURCES)), function(i)
+          tags$option(value = DATA_SOURCES$id[i], selected = if (DATA_SOURCES$id[i] == SOURCE_ID) NA,
+                      DATA_SOURCES$label[i]))
+      )
+    )
+  )
+}
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 ui <- page_navbar(
@@ -4213,6 +4273,9 @@ ui <- page_navbar(
       .navbar-collapse           { flex: 0 0 100% !important; }
       .navbar-nav                { flex-direction: row !important; }
       .navbar-nav .nav-link      { font-size: 1rem; }
+      .data-source-menu          { display: flex; align-items: center; gap: 6px; padding: 0 8px; }
+      .data-source-menu label    { color: #fff; font-size: 0.85rem; margin: 0; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,0.55); }
+      .data-source-menu select   { width: auto; max-width: 260px; }
       .tab-pane > br:first-child { display: none; }
       .tab-content               { padding-top: 8px; }
       .bslib-sidebar-layout > .sidebar                { font-size: 0.8rem; }
@@ -4480,7 +4543,9 @@ ui <- page_navbar(
                    tagList(map_year_timeline_ui("df", field = "period",
                                                choices = names(DEFOR_PERIODS),
                                                selected = names(DEFOR_PERIODS)[1]),
-                          map_stage_ui("df", mz_scenarios))))
+                          map_stage_ui("df", mz_scenarios)))),
+  nav_spacer(),
+  data_source_menu()
 )
 
 # ── Scenario selection shared across ALL tabs (chart + map) ───────────────────

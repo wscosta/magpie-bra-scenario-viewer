@@ -1,6 +1,10 @@
 suppressPackageStartupMessages(library(dplyr))
 
-output_dir <- "output"
+# Folders come from 02_shiny_app.R / 00_data_sources.R when sourced from the
+# app; standalone (Rscript 01_process_data.R) they default to output/ and
+# data/processed/ as before.
+output_dir    <- if (exists("SOURCE_OUTPUT_DIR"))    SOURCE_OUTPUT_DIR    else "output"
+processed_dir <- if (exists("SOURCE_PROCESSED_DIR")) SOURCE_PROCESSED_DIR else "data/processed"
 
 # ── MIF variable → display type name ─────────────────────────────────────────
 # NOTE: variable column in quitte objects is a factor; always use as.character()
@@ -193,7 +197,7 @@ mif_var_map <- c(mif_var_map, protected_area_map)
 folders <- list.dirs(output_dir, recursive = FALSE, full.names = FALSE)
 folders <- folders[file.exists(file.path(output_dir, folders, "report.rds"))]
 
-if (length(folders) == 0) stop("No report.rds found inside output/")
+if (length(folders) == 0) stop("No scenario folder with a report.rds found inside ", output_dir)
 message("Scenarios found: ", paste(folders, collapse = ", "))
 
 # ── Process each scenario ─────────────────────────────────────────────────────
@@ -273,9 +277,9 @@ df_hist <- df_hist %>%
 message("── Historical types: ", paste(sort(unique(df_hist$type)), collapse = ", "))
 
 # ── Save ──────────────────────────────────────────────────────────────────────
-dir.create("data/processed", showWarnings = FALSE, recursive = TRUE)
-saveRDS(df_magpie, "data/processed/df_magpie.rds")
-saveRDS(df_hist,   "data/processed/df_hist.rds")
+dir.create(processed_dir, showWarnings = FALSE, recursive = TRUE)
+saveRDS(df_magpie, file.path(processed_dir, "df_magpie.rds"))
+saveRDS(df_hist,   file.path(processed_dir, "df_hist.rds"))
 
 # Signature of the files that determine df_magpie/df_hist's *content* (variable
 # mappings, historical rows) — lets 02_shiny_app.R's needs_reprocess() detect a
@@ -283,6 +287,13 @@ saveRDS(df_hist,   "data/processed/df_hist.rds")
 # script was updated in place over an existing data/processed/ cache).
 processing_source_files <- c("01_process_data.R", "data/csv/histdatabrazil.csv")
 source_hash <- paste(tools::md5sum(processing_source_files[file.exists(processing_source_files)]), collapse = "|")
-saveRDS(source_hash, "data/processed/source_hash.rds")
+saveRDS(source_hash, file.path(processed_dir, "source_hash.rds"))
 
-message("Saved: df_magpie.rds, df_hist.rds, source_hash.rds")
+# Size + modification time of each report.rds read above (same format as
+# reports_signature() in 02_shiny_app.R) — lets the app notice a scenario that
+# was rerun in place under the same folder name.
+report_info <- file.info(file.path(output_dir, folders, "report.rds"))
+saveRDS(paste(folders, report_info$size, format(report_info$mtime, "%Y%m%d%H%M%S"), collapse = "|"),
+        file.path(processed_dir, "reports_sig.rds"))
+
+message("Saved to ", processed_dir, ": df_magpie.rds, df_hist.rds, source_hash.rds, reports_sig.rds")

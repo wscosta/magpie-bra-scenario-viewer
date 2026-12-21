@@ -1,0 +1,15 @@
+# Data sources offered in the app's "Data source" menu.
+# Copy this file to data_sources.csv (or point the environment variable
+# MAGPIE_VIEWER_SOURCES at another file) and list one folder per line.
+#
+#   id    — short name used in links (?source=<id>): letters, digits, _ or -
+#   label — text shown in the menu
+#   path  — folder holding one subfolder per scenario, each with a report.rds
+#           (and cell.land_0.5.mz / cell.croparea_0.5_share.mz for the maps)
+#
+# The first line is the default source. Users can only pick from this list.
+# Processed data and map images for folders other than output/ are cached
+# under cache/<id>/. Without data_sources.csv the app reads output/ only.
+id,label,path
+default,Repository scenarios (output/),output
+shared,Shared runs (Public),/mnt/magpie/Public/magpiebr/magpiebr/output

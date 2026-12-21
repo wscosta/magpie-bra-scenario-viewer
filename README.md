@@ -113,6 +113,24 @@ For the **Maps tab**, the scenario folder also needs to contain the file `cell.l
 
 ---
 
+## 🗂️ Reading scenarios from other folders (Data source menu)
+
+By default the app reads only `output/`. To let users choose among several folders — for example on a shared server where each team keeps its MAgPIE runs in its own place — copy `data_sources.example.csv` to `data_sources.csv` and list the folders:
+
+```csv
+id,label,path
+default,Repository scenarios (output/),output
+shared,Shared runs (Public),/mnt/magpie/Public/magpiebr/magpiebr/output
+```
+
+- A **Data source** menu then appears at the right of the navbar; picking a source reloads the page with that folder's scenarios. A link with `?source=<id>` opens a source directly.
+- Users can only pick folders from this list, never type a path — the app reads files with the permissions of the account running it.
+- Each source keeps its own processed data and map images under `cache/<id>/` (the repository's `output/` keeps using `data/processed/` and `maps/`), so two folders with a same-named scenario never mix.
+- A source is loaded the first time someone opens it (about as long as starting the app) and then stays in memory. The cache is rebuilt automatically when a scenario folder is added or removed, or its `report.rds` changes.
+- On Shiny Server the repository folder can be served as is: `app.R` returns the app object there and starts it in the browser everywhere else. Set `MAGPIE_VIEWER_SOURCES` to use a list stored elsewhere.
+
+---
+
 ## 🖥️ First-time setup
 
 This only needs to be done once.
