@@ -213,7 +213,14 @@ process_scenario <- function(folder) {
     select(folder, type, year, value, unit)
 }
 
-df_magpie <- bind_rows(lapply(folders, process_scenario))
+# One unreadable report.rds (e.g. a run still being copied into the folder)
+# must not take the folder's other scenarios down with it.
+df_magpie <- bind_rows(lapply(folders, function(folder)
+  tryCatch(process_scenario(folder), error = function(e) {
+    message("Skipping scenario ", folder, ": ", conditionMessage(e))
+    NULL
+  })))
+if (nrow(df_magpie) == 0) stop("No scenario with results for Brazil (region BRA) found inside ", output_dir)
 
 # ── Land Use tab: Native Vegetation (Primary Forest + Secondary Forest) ──────
 # Deliberately excludes Forestry/Planted Forest — see mif_var_map's comment

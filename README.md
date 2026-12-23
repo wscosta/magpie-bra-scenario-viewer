@@ -120,16 +120,29 @@ By default the app reads only `output/`. To let users choose among several folde
 ```csv
 id,label,path
 default,Repository scenarios (output/),output
-shared,Shared runs (Public),/mnt/magpie/Public/magpiebr/magpiebr/output
+users,User runs,/mnt/magpie/*
+local,Local disk,/mnt/data/simulacoes/*
 ```
 
+- A path ending in `/*` is a folder of user folders: every `output/` folder of a MAgPIE copy found inside them (up to 4 levels down) with at least one finished run becomes a source, shown under its user's name. The search is repeated at most once a minute, when a page is opened, so new users and new runs appear without any configuration. Runs still going, or that failed, have no `report.rds` and are not shown.
 - A **Data source** menu then appears at the right of the navbar; picking a source reloads the page with that folder's scenarios. A link with `?source=<id>` opens a source directly.
-- Users can only pick folders from this list, never type a path — the app reads files with the permissions of the account running it.
+- Users can only pick from the menu, never type a path — the app reads files with the permissions of the account running it.
 - Each source keeps its own processed data and map images under `cache/<id>/` (the repository's `output/` keeps using `data/processed/` and `maps/`), so two folders with a same-named scenario never mix.
 - A source is loaded the first time someone opens it (about as long as starting the app) and then stays in memory. The cache is rebuilt automatically when a scenario folder is added or removed, or its `report.rds` changes.
+- On Shiny Server the map images are made by a separate process, `generate_maps.R`, so that they never freeze the app for other visitors. It starts by itself when someone opens a map that is not ready (the page shows a notice and updates on its own). To have the maps ready before anyone asks, also run it on a schedule, from the app folder, as the account that runs the app:
+
+  ```sh
+  nice -n 19 flock -n cache/generate_maps.lock Rscript generate_maps.R
+  ```
+
+  It only works on runs without finished maps, or redone since; the log is `cache/generate_maps.log`. On your own computer the app keeps making the maps on the spot.
 - On Shiny Server the repository folder can be served as is: `app.R` returns the app object there and starts it in the browser everywhere else. Set `MAGPIE_VIEWER_SOURCES` to use a list stored elsewhere.
 
 ---
+
+## ⏱️ Rodadas (runs of every user)
+
+On a server with Slurm and a `/*` line in `data_sources.csv`, a **Rodadas** tab (in Portuguese) lists the MAgPIE runs of all users, whatever the data source: queued or running, stage (preparing data, last year solved, reports), time, memory used against the job's limit, and whether the run uses the Brazil or the global data. Runs that stopped show the reason and the end of their log. The tab is read-only, refreshes every 15 s while open, and is absent anywhere else. Code: `03_runs.R`.
 
 ## 🖥️ First-time setup
 

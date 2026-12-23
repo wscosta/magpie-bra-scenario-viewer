@@ -7,9 +7,13 @@
 #   path  — folder holding one subfolder per scenario, each with a report.rds
 #           (and cell.land_0.5.mz / cell.croparea_0.5_share.mz for the maps)
 #
+# A path ending in /* is a folder of user folders: every MAgPIE output/ folder
+# found inside them with a finished run is offered, under the user's name.
+#
 # The first line is the default source. Users can only pick from this list.
 # Processed data and map images for folders other than output/ are cached
 # under cache/<id>/. Without data_sources.csv the app reads output/ only.
 id,label,path
 default,Repository scenarios (output/),output
-shared,Shared runs (Public),/mnt/magpie/Public/magpiebr/magpiebr/output
+users,User runs,/mnt/magpie/*
+local,Local disk,/mnt/data/simulacoes/*
