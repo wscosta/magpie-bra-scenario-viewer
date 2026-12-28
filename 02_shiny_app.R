@@ -9,6 +9,19 @@ suppressPackageStartupMessages(library(leafem))
 suppressPackageStartupMessages(library(sf))
 suppressPackageStartupMessages(library(chorddiag))
 
+APP_TITLE <- "IPEA - MAgPIE-Brazil - Scenario Viewer"
+# Shown at the top right of the page. Add 1 to the last number on every release.
+APP_VERSION <- "Ver. 2.2026.12.005"
+
+# Look of Ipea's Atlas Econômico: its blues, Raleway for titles and Public Sans
+# for text (Verdana/sans-serif when Google Fonts can't be reached).
+COL_NAVY   <- "#071D41"
+COL_BLUE   <- "#1351B4"
+FONT_TEXT  <- "Public Sans, Verdana, sans-serif"
+FONT_TITLE <- "Raleway, Public Sans, Verdana, sans-serif"
+CHART_FONT  <- list(family = FONT_TEXT)
+CHART_TITLE <- list(family = FONT_TITLE, color = COL_NAVY, size = 16)
+
 # ── Load processed data ───────────────────────────────────────────────────────
 # Reprocess whenever output/ folders differ from what is cached in df_magpie.rds,
 # OR the files that determine df_magpie/df_hist's *content* have changed since
@@ -18,9 +31,24 @@ suppressPackageStartupMessages(library(chorddiag))
 # stale cache is silently kept, a newly-added tab's types are missing from
 # df_magpie, and something downstream that indexes into an empty list errors out
 # (e.g. the Trade tab's first_type/first_prod lookup) instead of reprocessing.
+#
+# Data source (see 00_data_sources.R): which folder the scenarios are read
+# from, and where this source's processed data and generated map PNGs are
+# cached. When this file is sourced on its own (no 00_data_sources.R), these
+# default to the original locations — output/, data/processed/ and maps/.
+if (!exists("SOURCE_OUTPUT_DIR"))    SOURCE_OUTPUT_DIR    <- "output"
+if (!exists("SOURCE_PROCESSED_DIR")) SOURCE_PROCESSED_DIR <- "data/processed"
+if (!exists("SOURCE_MAPS_DIR"))      SOURCE_MAPS_DIR      <- "maps"
+if (!exists("SOURCE_MAPS_URL"))      SOURCE_MAPS_URL      <- "maps"
+if (!exists("SOURCE_ID"))            SOURCE_ID            <- "default"
+if (!exists("DATA_SOURCES"))         DATA_SOURCES         <- NULL
+if (!exists("MAPS_BACKGROUND"))      MAPS_BACKGROUND      <- FALSE
+
+processed_file <- function(name) file.path(SOURCE_PROCESSED_DIR, name)
+
 output_folders_available <- function() {
-  dirs <- list.dirs("output", recursive = FALSE, full.names = FALSE)
-  sort(dirs[file.exists(file.path("output", dirs, "report.rds"))])
+  dirs <- list.dirs(SOURCE_OUTPUT_DIR, recursive = FALSE, full.names = FALSE)
+  sort(dirs[file.exists(file.path(SOURCE_OUTPUT_DIR, dirs, "report.rds"))])
 }
 
 processing_source_files <- c("01_process_data.R", "data/csv/histdatabrazil.csv")
@@ -31,19 +59,31 @@ processing_source_hash <- function() {
   paste(tools::md5sum(existing), collapse = "|")
 }
 
-needs_reprocess <- function() {
-  if (!file.exists("data/processed/df_magpie.rds") ||
-      !file.exists("data/processed/df_hist.rds") ||
-      !file.exists("data/processed/source_hash.rds")) return(TRUE)
-  cached_folders <- sort(unique(readRDS("data/processed/df_magpie.rds")$folder))
-  cached_hash    <- readRDS("data/processed/source_hash.rds")
-  !identical(output_folders_available(), cached_folders) ||
-    !identical(processing_source_hash(), cached_hash)
+# Size + modification time of every scenario's report.rds — catches a run that
+# was redone in place under the same folder name (common in a shared
+# output folder), which the folder-name comparison alone would miss.
+reports_signature <- function(folders = output_folders_available()) {
+  info <- file.info(file.path(SOURCE_OUTPUT_DIR, folders, "report.rds"))
+  paste(folders, info$size, format(info$mtime, "%Y%m%d%H%M%S"), collapse = "|")
 }
 
-if (needs_reprocess()) source("01_process_data.R")
-df_magpie <- readRDS("data/processed/df_magpie.rds")
-df_hist   <- readRDS("data/processed/df_hist.rds")
+needs_reprocess <- function() {
+  if (!file.exists(processed_file("df_magpie.rds")) ||
+      !file.exists(processed_file("df_hist.rds")) ||
+      !file.exists(processed_file("source_hash.rds")) ||
+      !file.exists(processed_file("reports_sig.rds"))) return(TRUE)
+  cached_folders <- sort(unique(readRDS(processed_file("df_magpie.rds"))$folder))
+  cached_hash    <- readRDS(processed_file("source_hash.rds"))
+  !identical(output_folders_available(), cached_folders) ||
+    !identical(processing_source_hash(), cached_hash) ||
+    !identical(reports_signature(), readRDS(processed_file("reports_sig.rds")))
+}
+
+# Run in its own environment (child of this one, so it sees SOURCE_*) so its
+# intermediate variables don't leak into the app.
+if (needs_reprocess()) source("01_process_data.R", local = new.env())
+df_magpie <- readRDS(processed_file("df_magpie.rds"))
+df_hist   <- readRDS(processed_file("df_hist.rds"))
 
 # Cell → biome reference mapping (see build_biome_mapping.R). Used by the
 # Region = "Biomes" breakdown on the Land Use tab.
@@ -588,14 +628,13 @@ add_hist_trace <- function(p, hist_data, name, chart_type, hover) {
 base_layout <- function(p, title_text, x_max, y_range,
                         y_label = "Area (Mha)", barmode = NULL, x_min = 1995L,
                         zero_line = FALSE, ref_line_y = NULL,
-                        legend_below = FALSE, show_legend = TRUE) {
+                        legend_below = TRUE, show_legend = TRUE) {
   is_bar  <- !is.null(barmode)
   x_range <- if (is_bar) c(x_min - 4, x_max + 4) else c(x_min - 1, x_max + 1)
 
   legend <- if (!show_legend) NULL
     else if (legend_below)
-      list(orientation = "h", x = 0.5, y = -0.22, xanchor = "center", yanchor = "top",
-           bgcolor = "white", bordercolor = "black", borderwidth = 1)
+      list(orientation = "h", x = 0.5, y = -0.16, xanchor = "center", yanchor = "top")
     else
       list(x = 1.02, y = 1, xanchor = "left", yanchor = "top",
            bgcolor = "white", bordercolor = "black", borderwidth = 1)
@@ -626,7 +665,8 @@ base_layout <- function(p, title_text, x_max, y_range,
 
   p %>% plotly::layout(
     title  = list(text = paste0("<b>", title_text, "</b>"),
-                  font = list(color = "black", size = 15)),
+                  font = CHART_TITLE),
+    font   = CHART_FONT,
     xaxis  = list(title = "", tickvals = seq(x_min, x_max, 5), range = x_range,
                   ticks = "outside", ticklen = 6, tickcolor = "white", gridcolor = "#CCCCCC"),
     yaxis  = list(title = y_label, range = y_range,
@@ -687,7 +727,7 @@ build_biome_landuse <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .biome_land_cache)) return(get(key, envir = .biome_land_cache))
 
-  mz_path <- file.path("output", folder, "cell.land_0.5.mz")
+  mz_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.land_0.5.mz")
   if (is.null(magpie_biomes_mapping) || !file.exists(mz_path)) {
     agg <- tibble(year = integer(), code = character(), biome = character(), value = numeric())
     assign(key, agg, envir = .biome_land_cache)
@@ -865,8 +905,8 @@ build_biome_croparea <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .biome_crop_cache)) return(get(key, envir = .biome_crop_cache))
 
-  land_path  <- file.path("output", folder, "cell.land_0.5.mz")
-  share_path <- file.path("output", folder, "cell.croparea_0.5_share.mz")
+  land_path  <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.land_0.5.mz")
+  share_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.croparea_0.5_share.mz")
   if (is.null(magpie_biomes_mapping) || !file.exists(land_path) || !file.exists(share_path)) {
     agg <- tibble(year = integer(), crop = character(), biome = character(), value = numeric())
     assign(key, agg, envir = .biome_crop_cache)
@@ -1403,7 +1443,7 @@ make_tab_server <- function(id, tmap, input, output, session, tbl_prefix = NULL)
 
     chart_out <- plotlyOutput(paste0(id_, "_plot"), height = "460px")
     if (calib) fluidRow(column(6, chart_out), column(6, right_col))
-    else        tagList(fluidRow(column(6, chart_out)), fluidRow(column(12, right_col)))
+    else        tagList(chart_out, right_col)
   })
 
   output[[paste0(id_, "_plot")]] <- renderPlotly({
@@ -1604,7 +1644,7 @@ make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_
   # make_plot's `layout(title = ...)`) so this tab's titles look consistent
   # with the rest of the app.
   title_txt <- paste0("<b>", luc_title_text(scen, start_year, end_year), "</b>")
-  title_font <- list(color = "black", size = 15)
+  title_font <- CHART_TITLE
 
   if (nrow(flows) == 0) {
     msg <- if (end_year <= start_year) "End year must be after start year"
@@ -1612,7 +1652,7 @@ make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_
     return(plot_ly() %>%
       layout(title = list(text = title_txt, font = title_font),
              xaxis = list(visible = FALSE), yaxis = list(visible = FALSE),
-             annotations = list(text = msg, showarrow = FALSE, font = list(size = 13))))
+             annotations = list(text = msg, showarrow = FALSE, font = list(family = FONT_TEXT, size = 13))))
   }
 
   n <- length(classes)
@@ -1662,7 +1702,7 @@ make_luc_sankey <- function(scen, classes = LUC_CLASSES, start_year = 2020, end_
     )
   ) %>%
     layout(title = list(text = title_txt, font = title_font, y = 0.95, yanchor = "top"),
-           font = list(size = 11),
+           font = list(family = FONT_TEXT, size = 11),
            margin = list(t = 45, b = 10, l = 10, r = 10))
 }
 
@@ -1793,7 +1833,8 @@ make_luc_stackedbar <- function(scen, classes = LUC_BAR_CLASSES, periods = LUC_N
   }
   p %>% layout(
     barmode = "relative", showlegend = FALSE,
-    title  = list(text = paste0("<b>", scen, "</b>"), font = list(color = "black", size = 15)),
+    title  = list(text = paste0("<b>", scen, "</b>"), font = CHART_TITLE),
+    font   = CHART_FONT,
     xaxis  = list(title = "", tickvals = periods,
                   ticks = "outside", ticklen = 6, tickcolor = "white", gridcolor = "#CCCCCC"),
     yaxis  = list(title = "Change vs. previous period (Mha)", tickformat = ".1f", range = y_range,
@@ -1920,7 +1961,7 @@ make_luc_server <- function(input, output, session) {
       widget <- if (diagram == "Chord") {
         tagList(
           div(luc_title_text(s, yrs[1], yrs[2]),
-              style = "font-weight:bold; color:black; font-size:15px; text-align:center; margin-bottom:4px;"),
+              class = "chart-title"),
           chorddiagOutput(paste0("luc_chord_", sid), width = "100%", height = panel_h)
         )
       } else if (diagram == "Stacked Bar") {
@@ -2077,7 +2118,7 @@ make_crops_server <- function(input, output, session) {
 
     chart_out <- plotlyOutput("cr_plot", height = "460px")
     if (calib) fluidRow(column(6, chart_out), column(6, right_col))
-    else        tagList(fluidRow(column(6, chart_out)), fluidRow(column(12, right_col)))
+    else        tagList(chart_out, right_col)
   })
 
   output$cr_plot <- renderPlotly({
@@ -2215,7 +2256,7 @@ make_trade_server <- function(input, output, session) {
 
     chart_out <- plotlyOutput("tr_plot", height = "460px")
     if (calib) fluidRow(column(6, chart_out), column(6, right_col))
-    else        tagList(fluidRow(column(6, chart_out)), fluidRow(column(12, right_col)))
+    else        tagList(chart_out, right_col)
   })
 
   output$tr_plot <- renderPlotly({
@@ -2442,7 +2483,7 @@ MAPBIOMAS_CROP_MATCH <- c(
 )
 
 mz_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
-  file.exists(file.path("output", s, "cell.land_0.5.mz")))]
+  file.exists(file.path(SOURCE_OUTPUT_DIR, s, "cell.land_0.5.mz")))]
 
 shp_country  <- tryCatch(sf::st_set_crs(sf::st_read("data/shapefiles/brasil_wgs84.shp", quiet = TRUE), 4326),
                           error = function(e) NULL)
@@ -2461,7 +2502,7 @@ shp_amazonia <- tryCatch(sf::st_set_crs(sf::st_read("data/shapefiles/legal_amazo
 load_land_raster <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .land_cache)) return(get(key, envir = .land_cache))
-  mz_path <- file.path("output", folder, "cell.land_0.5.mz")
+  mz_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.land_0.5.mz")
   if (!file.exists(mz_path)) return(NULL)
   message("Reading land .mz: ", folder)
   land <- magclass::read.magpie(mz_path) * 1000   # Mha → 1000 ha
@@ -2867,12 +2908,29 @@ STATIC_MAP_OVERLAYS <- MAP_OVERLAY_GROUPS_DEFAULT   # States + Biomes, fixed
 # `gen_calls[[i]]` is a zero-arg closure that generates file_names[i] when
 # called; `detail_labels[i]` is the human-readable name shown while it runs
 # (e.g. "Cropland 2020").
+# Where a scenario's static map PNGs live on disk (map_dir) and the URL prefix
+# they're served under (map_url). The historical IBGE/MapBiomas layers don't
+# depend on the data source, so they always stay in the shared maps/ folder
+# (where the repository ships them); scenario maps go to the current data
+# source's own folder, so two sources with a same-named scenario never share
+# (or overwrite) each other's images.
+map_dir <- function(scen) if (scen %in% c(IBGE_SCEN, MAPBIOMAS_SCEN)) "maps" else SOURCE_MAPS_DIR
+map_url <- function(scen) if (scen %in% c(IBGE_SCEN, MAPBIOMAS_SCEN)) "maps" else SOURCE_MAPS_URL
+
 ensure_maps_ready <- function(scen, out_subdir, file_names, gen_calls, label,
                               detail_labels = file_names) {
-  out_dir <- file.path("maps", scen, out_subdir)
+  out_dir <- file.path(map_dir(scen), scen, out_subdir)
   dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
   files   <- file.path(out_dir, file_names)
   missing <- !file.exists(files)
+  # On a server (see 00_data_sources.R) scenario maps are made by another
+  # process: FALSE means "asked for, not there yet" (see maps_pending_ui()).
+  if (MAPS_BACKGROUND && !scen %in% c(IBGE_SCEN, MAPBIOMAS_SCEN)) {
+    state <- maps_state(SOURCE_OUTPUT_DIR, SOURCE_MAPS_DIR, scen)
+    if (state == "ready" || (state == "none" && !any(missing))) return(invisible(TRUE))
+    request_maps(SOURCE_ID)
+    return(invisible(FALSE))
+  }
   if (!any(missing)) return(invisible(TRUE))
   idx <- which(missing)
   withProgress(
@@ -2886,6 +2944,31 @@ ensure_maps_ready <- function(scen, out_subdir, file_names, gen_calls, label,
     })
   invisible(TRUE)
 }
+
+# Shown in a map's place while generate_maps.R makes it; looks again every 3 s.
+maps_pending_ui <- function(scen) {
+  invalidateLater(3000)
+  n <- length(list.files(file.path(map_dir(scen), scen), pattern = "[.]png$", recursive = TRUE))
+  tags$div(class = "maps-pending",
+    tags$b("Preparing the maps of ", scen), tags$br(),
+    paste0(n, " images done so far. This page updates by itself; the other tabs keep working."))
+}
+
+# <img> of a static map, or a note when the run has no data for it.
+static_map_tag <- function(scen, subdir, file_name) {
+  if (!file.exists(file.path(map_dir(scen), scen, subdir, file_name)))
+    return(tags$div(class = "maps-pending", "No map available for this selection."))
+  tags$img(src = file.path(map_url(scen), scen, subdir, file_name), class = "static-map-img")
+}
+
+# PNGs are drawn under a temporary name and renamed when finished, so nobody
+# is ever served half an image.
+open_map_png <- function(file) {
+  tmp <- paste0(file, ".", Sys.getpid(), ".part")
+  png(tmp, width = 2000, height = 1700, res = 200)
+  tmp
+}
+close_map_png <- function(tmp, file) { dev.off(); file.rename(tmp, file) }
 
 # Builds the map title text — plain string always, matching every other map's
 # plain mtext() title. When `yr` is one of IBGE_YEAR_SOURCE_NOTE's
@@ -2937,8 +3020,8 @@ generate_land_png <- function(file, scen, class_name, yr, cfg, active_overlays) 
     `Legal Amazon` = list(col = "cyan",    lwd = 1.5, lty = 2)
   )
 
-  png(file, width = 2000, height = 1700, res = 200)
-  on.exit(dev.off())
+  tmp <- open_map_png(file)
+  on.exit(close_map_png(tmp, file))
   tryCatch({
     terra::plot(
       r_layer,
@@ -2970,7 +3053,7 @@ ensure_land_maps_ready <- function(scen) {
   file_names <- paste0(scen, "_", gsub(" ", "_", combos$class), "_", combos$year, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cls <- combos$class[i]; yr <- combos$year[i]
-    function() generate_land_png(file.path("maps", scen, "landUse", file_names[i]),
+    function() generate_land_png(file.path(map_dir(scen), scen, "landUse", file_names[i]),
                                  scen, cls, yr, land_class_cfg[[cls]], STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(scen, "landUse", file_names, gen_calls, "Land Use",
@@ -2978,9 +3061,7 @@ ensure_land_maps_ready <- function(scen) {
 }
 
 static_land_img <- function(scen, cls, yr) {
-  tags$img(src = file.path("maps", scen, "landUse",
-                           paste0(scen, "_", gsub(" ", "_", cls), "_", yr, ".png")),
-           class = "static-map-img")
+  static_map_tag(scen, "landUse", paste0(scen, "_", gsub(" ", "_", cls), "_", yr, ".png"))
 }
 
 # IBGE-specific version of ensure_land_maps_ready() — only targets Cropland x
@@ -2996,7 +3077,7 @@ ensure_ibge_maps_ready <- function() {
   file_names <- paste0(IBGE_SCEN, "_Cropland_", yrs, ".png")
   gen_calls <- lapply(seq_along(yrs), function(i) {
     yr <- yrs[i]
-    function() generate_land_png(file.path("maps", IBGE_SCEN, "landUse", file_names[i]),
+    function() generate_land_png(file.path(map_dir(IBGE_SCEN), IBGE_SCEN, "landUse", file_names[i]),
                                  IBGE_SCEN, "Cropland", yr, land_class_cfg[["Cropland"]], STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(IBGE_SCEN, "landUse", file_names, gen_calls, "IBGE Historical",
@@ -3022,7 +3103,7 @@ ensure_mapbiomas_maps_ready <- function() {
   file_names <- paste0(MAPBIOMAS_SCEN, "_", gsub(" ", "_", combos$cls), "_", combos$yr, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cls <- combos$cls[i]; yr <- combos$yr[i]
-    function() generate_land_png(file.path("maps", MAPBIOMAS_SCEN, "landUse", file_names[i]),
+    function() generate_land_png(file.path(map_dir(MAPBIOMAS_SCEN), MAPBIOMAS_SCEN, "landUse", file_names[i]),
                                  MAPBIOMAS_SCEN, cls, yr, mapbiomas_class_cfg[[cls]], STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(MAPBIOMAS_SCEN, "landUse", file_names, gen_calls, "Mapbiomas C10",
@@ -3141,7 +3222,7 @@ make_maps_server <- function(input, output, session) {
       if (isTRUE(input$mp_interactive)) {
         leafletOutput(paste0("mp_map_", sid), height = MAP_H)
       } else {
-        ensure_land_maps_ready(s)
+        if (!ensure_land_maps_ready(s)) return(maps_pending_ui(s))
         static_land_img(s, input$mp_class, year_r())
       }
     })
@@ -3344,8 +3425,8 @@ generate_defor_png <- function(file, scen, period, active_overlays) {
     `Legal Amazon` = list(col = "cyan",    lwd = 1.5, lty = 2)
   )
 
-  png(file, width = 2000, height = 1700, res = 200)
-  on.exit(dev.off())
+  tmp <- open_map_png(file)
+  on.exit(close_map_png(tmp, file))
   tryCatch({
     terra::plot(r_diff, col = cols, range = c(-DEFOR_CEIL, DEFOR_CEIL),
                 mar = c(2, 1, 3, 1),
@@ -3373,7 +3454,7 @@ ensure_defor_maps_ready <- function(scen) {
   }, character(1))
   gen_calls <- lapply(seq_along(periods), function(i) {
     pr <- DEFOR_PERIODS[[periods[i]]]
-    function() generate_defor_png(file.path("maps", scen, "deforestation", file_names[i]),
+    function() generate_defor_png(file.path(map_dir(scen), scen, "deforestation", file_names[i]),
                                   scen, pr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(scen, "deforestation", file_names, gen_calls, "Deforestation",
@@ -3382,9 +3463,7 @@ ensure_defor_maps_ready <- function(scen) {
 
 static_defor_img <- function(scen, period_label) {
   p <- DEFOR_PERIODS[[period_label]]
-  tags$img(src = file.path("maps", scen, "deforestation",
-                           paste0(scen, "_Deforestation_", p["start"], "-", p["end"], ".png")),
-           class = "static-map-img")
+  static_map_tag(scen, "deforestation", paste0(scen, "_Deforestation_", p["start"], "-", p["end"], ".png"))
 }
 
 make_defor_leaflet_map <- function(folder, year_start, year_end,
@@ -3457,7 +3536,7 @@ make_defor_server <- function(input, output, session) {
       if (isTRUE(input$df_interactive)) {
         leafletOutput(paste0("df_map_", sid), height = MAP_H)
       } else {
-        ensure_defor_maps_ready(s)
+        if (!ensure_defor_maps_ready(s)) return(maps_pending_ui(s))
         static_defor_img(s, input$df_period)
       }
     })
@@ -3518,15 +3597,15 @@ crop_map_cfg <- list(
 )
 
 mz_crop_scenarios <- available_scenarios[sapply(available_scenarios, function(s)
-  file.exists(file.path("output", s, "cell.land_0.5.mz")) &&
-  file.exists(file.path("output", s, "cell.croparea_0.5_share.mz")))]
+  file.exists(file.path(SOURCE_OUTPUT_DIR, s, "cell.land_0.5.mz")) &&
+  file.exists(file.path(SOURCE_OUTPUT_DIR, s, "cell.croparea_0.5_share.mz")))]
 
 .crop_share_cache <- new.env(parent = emptyenv())
 
 load_crop_share_raster <- function(folder) {
   key <- make.names(folder)
   if (exists(key, envir = .crop_share_cache)) return(get(key, envir = .crop_share_cache))
-  mz_path <- file.path("output", folder, "cell.croparea_0.5_share.mz")
+  mz_path <- file.path(SOURCE_OUTPUT_DIR, folder, "cell.croparea_0.5_share.mz")
   if (!file.exists(mz_path)) return(NULL)
   message("Reading crop share .mz: ", folder)
   r <- as.SpatRaster(magclass::read.magpie(mz_path))
@@ -3677,8 +3756,8 @@ generate_crop_png <- function(file, scen, crop_name, year, active_overlays) {
     `Legal Amazon` = list(col = "cyan",    lwd = 1.5, lty = 2)
   )
 
-  png(file, width = 2000, height = 1700, res = 200)
-  on.exit(dev.off())
+  tmp <- open_map_png(file)
+  on.exit(close_map_png(tmp, file))
   tryCatch({
     terra::plot(r_area, col = cols, breaks = LAND_BREAKS,
                 mar = c(2, 1, 3, 1),
@@ -3704,7 +3783,7 @@ ensure_crop_maps_ready <- function(scen) {
   file_names <- paste0(scen, "_", combos$crop, "_Area_", combos$year, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cr <- combos$crop[i]; yr <- combos$year[i]
-    function() generate_crop_png(file.path("maps", scen, "crop", file_names[i]),
+    function() generate_crop_png(file.path(map_dir(scen), scen, "crop", file_names[i]),
                                  scen, cr, yr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(scen, "crop", file_names, gen_calls, "Crop",
@@ -3723,7 +3802,7 @@ ensure_ibge_crop_maps_ready <- function() {
   file_names <- paste0(IBGE_SCEN, "_", combos$crop, "_Area_", combos$year, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cr <- combos$crop[i]; yr <- combos$year[i]
-    function() generate_crop_png(file.path("maps", IBGE_SCEN, "crop", file_names[i]),
+    function() generate_crop_png(file.path(map_dir(IBGE_SCEN), IBGE_SCEN, "crop", file_names[i]),
                                  IBGE_SCEN, cr, yr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(IBGE_SCEN, "crop", file_names, gen_calls, "IBGE Historical Crops",
@@ -3748,7 +3827,7 @@ ensure_mapbiomas_crop_maps_ready <- function() {
   file_names <- paste0(MAPBIOMAS_SCEN, "_", combos$crop, "_Area_", combos$yr, ".png")
   gen_calls <- lapply(seq_len(nrow(combos)), function(i) {
     cr <- combos$crop[i]; yr <- combos$yr[i]
-    function() generate_crop_png(file.path("maps", MAPBIOMAS_SCEN, "crop", file_names[i]),
+    function() generate_crop_png(file.path(map_dir(MAPBIOMAS_SCEN), MAPBIOMAS_SCEN, "crop", file_names[i]),
                                  MAPBIOMAS_SCEN, cr, yr, STATIC_MAP_OVERLAYS)
   })
   ensure_maps_ready(MAPBIOMAS_SCEN, "crop", file_names, gen_calls, "Mapbiomas C10 Crops",
@@ -3756,9 +3835,7 @@ ensure_mapbiomas_crop_maps_ready <- function() {
 }
 
 static_crop_img <- function(scen, crop_name, yr) {
-  tags$img(src = file.path("maps", scen, "crop",
-                           paste0(scen, "_", crop_name, "_Area_", yr, ".png")),
-           class = "static-map-img")
+  static_map_tag(scen, "crop", paste0(scen, "_", crop_name, "_Area_", yr, ".png"))
 }
 
 make_crop_leaflet_map <- function(folder, crop_name, year,
@@ -3840,7 +3917,7 @@ make_crop_maps_server <- function(input, output, session) {
       if (isTRUE(input$cm_interactive)) {
         leafletOutput(paste0("cm_map_", sid), height = MAP_H)
       } else {
-        ensure_crop_maps_ready(s)
+        if (!ensure_crop_maps_ready(s)) return(maps_pending_ui(s))
         static_crop_img(s, crop_r(), year_r())
       }
     })
@@ -3950,14 +4027,60 @@ addResourcePath("images", normalizePath("data/images", mustWork = FALSE))
 # throws "Couldn't normalize path in addResourcePath" at startup.
 dir.create("maps", showWarnings = FALSE)
 addResourcePath("maps", normalizePath("maps", mustWork = FALSE))
+if (!identical(SOURCE_MAPS_URL, "maps")) {
+  dir.create(SOURCE_MAPS_DIR, showWarnings = FALSE, recursive = TRUE)
+  addResourcePath(SOURCE_MAPS_URL, normalizePath(SOURCE_MAPS_DIR, mustWork = FALSE))
+}
+
+# "Data source" menu in the title row — only when 00_data_sources.R found more
+# than one source. A plain <select> (not a Shiny input): picking a source
+# reloads the page with ?source=<id>, which is what loads that source's data.
+# tagFunction: built each time the page is served, because 00_data_sources.R
+# updates DATA_SOURCES as users add runs. One heading per user.
+data_source_menu <- function() {
+  if (is.null(DATA_SOURCES)) return(NULL)
+  htmltools::tagFunction(function() {
+    if (nrow(DATA_SOURCES) < 2) return(NULL)
+    option <- function(i) {
+      n <- DATA_SOURCES$runs[i]
+      tags$option(value = DATA_SOURCES$id[i], selected = if (DATA_SOURCES$id[i] == SOURCE_ID) NA,
+                  paste0(DATA_SOURCES$folder[i], " (", n, if (n == 1) " run)" else " runs)"))
+    }
+    tags$div(class = "data-source-menu",
+      tags$label(`for` = "data_source_select", "Data source"),
+      tags$select(
+        id = "data_source_select", class = "form-select form-select-sm",
+        # Inline handlers resolve names against `document` first, so a bare
+        # `URL` here would be document.URL (a string) — hence window.location.
+        onchange = "window.location.search = '?source=' + encodeURIComponent(this.value);",
+        lapply(unique(DATA_SOURCES$group), function(g)
+          tags$optgroup(label = g, lapply(which(DATA_SOURCES$group == g), option)))
+      ),
+      tags$span(class = "data-source-user", DATA_SOURCES$group[DATA_SOURCES$id == SOURCE_ID])
+    )
+  })
+}
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 ui <- page_navbar(
   id           = "main_nav",
-  title        = HTML('<span style="display:inline-flex; align-items:center; gap:8px;"><img src="images/magpieLogo.png" height="26" style="border-radius:50%; background-color:white; padding:2px;">MAgPIE-Brazil Scenario Viewer</span>'),
-  window_title = "MAgPIE-Brazil Scenario Viewer",
+  # Title row: logos and title, Data source menu, version at the right end.
+  # The tabs are in the row below.
+  title        = tagList(
+    tags$span(class = "app-title",
+      tags$img(src = "images/ipeaLogo.png", class = "app-logo app-logo-ipea", alt = "Ipea"),
+      tags$img(src = "images/magpieLogo.png", class = "app-logo app-logo-magpie", alt = "MAgPIE"),
+      APP_TITLE),
+    data_source_menu(),
+    tags$span(class = "app-version", APP_VERSION)),
+  window_title = APP_TITLE,
   header = tags$head(
     tags$link(rel = "icon", type = "image/svg+xml", href = "images/favicon.svg"),
+    # Same fonts as the Atlas Econômico, loaded without holding up the page
+    tags$link(rel = "preconnect", href = "https://fonts.gstatic.com", crossorigin = ""),
+    tags$link(rel = "stylesheet", media = "print", onload = "this.media='all'",
+              href = paste0("https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,600;0,700;0,800;1,400",
+                            "&family=Raleway:wght@700;800&display=swap")),
     # Any number of scenarios can be shown at once in the 3 map tabs (see
     # map_stage_ui()) — every scenario gets a pre-rendered .map-slot, and
     # this JS is what decides, live, (a) which ones are currently visible
@@ -4203,16 +4326,52 @@ ui <- page_navbar(
       });
     ")),
     tags$style(HTML("
-      .navbar { background: linear-gradient(90deg, #2E7D32 0%, #C8A000 50%, #002776 100%) !important; }
-      .navbar-brand, .navbar .nav-link, .navbar .navbar-text { text-shadow: 0 1px 3px rgba(0,0,0,0.55) !important; }
-      .navbar .nav-link         { color: rgba(255,255,255,0.85) !important; }
-      .navbar .nav-link:hover   { color: rgba(255,255,255,0.97) !important; }
-      .navbar .nav-link.active  { color: rgba(255,255,255,1.00) !important; }
-      .navbar .container-fluid   { display: flex !important; flex-wrap: wrap !important; }
-      .navbar-brand              { flex: 0 0 100% !important; padding-bottom: 2px; }
-      .navbar-collapse           { flex: 0 0 100% !important; }
-      .navbar-nav                { flex-direction: row !important; }
-      .navbar-nav .nav-link      { font-size: 1rem; }
+      body { font-family: 'Public Sans', Verdana, sans-serif; color: #1f2937; }
+      h1, h2, h3, h4, h5 { font-family: Raleway, 'Public Sans', Verdana, sans-serif; font-weight: 800; color: #071d41; }
+      strong { color: #071d41; }
+      .leaflet-container { font-family: inherit; }
+      .chart-title { font: 700 16px Raleway, 'Public Sans', Verdana, sans-serif; color: #071d41; text-align: center; margin-bottom: 4px; }
+      /* Header: navy title row, then the tabs on a light bar */
+      .navbar                    { background: #f8fafc !important; padding: 0 !important; border-bottom: 1px solid #d1d9e6; }
+      .navbar > .container-fluid { display: flex !important; flex-wrap: wrap !important; padding: 0 !important; }
+      .navbar-header             { flex: 0 0 100% !important; display: flex; align-items: center; margin: 0;
+                                   background: #0c326f; padding: 6px 16px; }
+      .navbar-header .navbar-brand { flex: 1 1 auto !important; min-width: 0; margin: 0; padding: 0; color: #fff !important;
+                                   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+      .navbar-toggle             { color: #fff; border: 1px solid rgba(255,255,255,0.6); }
+      .navbar-toggle .icon-bar   { background-color: transparent !important; filter: invert(1); }
+      .app-title                 { display: inline-flex; align-items: center; gap: 8px; min-width: 0; white-space: normal; line-height: 1.2;
+                                   font: 800 1.2rem/1.2 Raleway, 'Public Sans', Verdana, sans-serif; }
+      .app-logo                  { height: 28px; width: auto; background-color: #fff; padding: 2px; }
+      .app-logo-ipea             { border-radius: 4px; padding: 3px 5px; }
+      .app-logo-magpie           { border-radius: 50%; }
+      .app-version               { font-size: 0.8125rem; font-weight: 700; color: #ffcd07; white-space: nowrap; }
+      .app-title + .app-version  { margin-left: auto; }
+      .data-source-menu          { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 0.8125rem; font-weight: 600; min-width: 0; }
+      .data-source-menu label    { margin: 0; white-space: nowrap; }
+      .data-source-menu select   { width: auto; max-width: 260px; font-size: 0.8125rem; color: #1f2937; background-color: #fff; }
+      .data-source-user          { white-space: nowrap; }
+      .navbar-collapse           { flex: 0 0 100% !important; padding: 0 8px; }
+      .navbar-nav                { flex-direction: row !important; flex-wrap: wrap; gap: 0 2px !important; }
+      .navbar .nav-link          { font: 600 15px 'Public Sans', Verdana, sans-serif !important; color: #1351b4 !important;
+                                   margin: 0 !important; padding: 11px 10px 8px !important; border-bottom: 4px solid transparent !important; white-space: nowrap; }
+      .navbar .nav-link:hover    { color: #071d41 !important; background: #e8eef8; }
+      .navbar .nav-link.active   { color: #071d41 !important; border-bottom-color: #1351b4 !important; }
+      @media (max-width: 1500px) { .navbar .nav-link { font-size: 14px !important; padding-left: 7px !important; padding-right: 7px !important; } }
+      .bslib-sidebar-layout      { --bslib-sidebar-bg: #f1f5fb; }
+      /* Phones: menu button beside the title, Data source and version below */
+      @media (max-width: 767px) {
+        .navbar-header           { position: relative; }
+        .navbar-toggle           { position: absolute; top: 6px; right: 12px; }
+        .app-title               { padding-right: 60px; font-size: 1.05rem; }
+        .data-source-menu        { flex: 0 0 100%; flex-wrap: wrap; margin-left: 0; gap: 4px 8px; }
+        .data-source-menu select { flex: 1 1 0; min-width: 0; max-width: none; }
+        .data-source-user        { flex: 0 0 100%; }
+        .app-version             { margin-left: 0 !important; }
+        .modebar                 { display: none !important; }
+      }
+      .maps-pending              { margin: 40px auto; max-width: 420px; text-align: center; color: #555; font-size: 0.9rem; }
+      .app-version               { margin-left: auto; font-size: 0.8rem; font-weight: 400; opacity: 0.95; white-space: nowrap; }
       .tab-pane > br:first-child { display: none; }
       .tab-content               { padding-top: 8px; }
       .bslib-sidebar-layout > .sidebar                { font-size: 0.8rem; }
@@ -4252,7 +4411,7 @@ ui <- page_navbar(
          somewhere to sit next to it). */
       .var-info-label-row { display: flex; align-items: center; gap: 6px; margin-bottom: -4px; }
       .var-info-icon { color: #888; cursor: help; font-size: 0.85rem; }
-      .var-info-icon:hover { color: #2E7D32; }
+      .var-info-icon:hover { color: #1351b4; }
       /* This is the only bslib::tooltip() in the app, so styling .tooltip
          globally is safe for now — revisit (scope more narrowly) if a
          second tooltip is ever added elsewhere. Bootstrap 5's tooltip arrow
@@ -4260,12 +4419,12 @@ ui <- page_navbar(
          just the variables (not .tooltip-inner background directly) keeps
          the arrow matching without a separate rule. */
       .tooltip {
-        --bs-tooltip-bg: #DCEEDC;
+        --bs-tooltip-bg: #dbe8fb;
         --bs-tooltip-color: #000000;
         --bs-tooltip-opacity: 1;
         /* Wide enough for the longest variable string in the app (some
            Emissions/Others entries run ~90 chars) plus the nowrap rule
-           below — a narrower max-width let the green background clip
+           below — a narrower max-width let the coloured background clip
            before the (still-unwrapped) text ended, so the last few
            characters spilled outside the box. */
         --bs-tooltip-max-width: 700px;
@@ -4274,7 +4433,7 @@ ui <- page_navbar(
         white-space: nowrap;
         font-family: Consolas, 'Courier New', monospace;
         font-size: 0.72rem;
-        border: 1px solid #A5CDA5;
+        border: 1px solid #c5d4eb;
       }
       /* chart_type_ui() — icon-only Chart type dropdown (mirrors MapBiomas'
          UI, per user request), replacing the old text-labelled radioButtons
@@ -4289,7 +4448,7 @@ ui <- page_navbar(
       .chart-type-toggle::after { display: none; }
       .chart-type-dropdown .dropdown-item.active,
       .chart-type-dropdown .dropdown-item:active {
-        background-color: #2E7D32; color: white;
+        background-color: #1351b4; color: white;
       }
       .chart-type-dropdown .dropdown-item i { width: 16px; text-align: center; margin-right: 4px; }
       /* Maps tabs — year/period timeline (radioButtons styled as a segmented button-group) */
@@ -4301,7 +4460,7 @@ ui <- page_navbar(
       }
       #mp_year .shiny-options-group, #cm_year .shiny-options-group,
       #df_period .shiny-options-group {
-        display: inline-flex !important; border: 1.5px solid #2E7D32;
+        display: inline-flex !important; border: 1.5px solid #1351b4;
         border-radius: 4px; overflow: hidden;
       }
       #mp_year .radio, #mp_year .radio-inline, #mp_year .form-check,
@@ -4321,14 +4480,14 @@ ui <- page_navbar(
       }
       #mp_year label span, #cm_year label span, #df_period label span {
         display: block; padding: 5px 14px; cursor: pointer;
-        background: white; color: #2E7D32; font-weight: 500;
+        background: white; color: #1351b4; font-weight: 500;
         font-size: 0.9rem; white-space: nowrap; line-height: 1.4;
       }
       #mp_year label:hover span, #cm_year label:hover span,
-      #df_period label:hover span { background: #e8f5e9; }
+      #df_period label:hover span { background: #f1f5fb; }
       #mp_year input[type='radio']:checked + span,
       #cm_year input[type='radio']:checked + span,
-      #df_period input[type='radio']:checked + span { background: #2E7D32; color: white; }
+      #df_period input[type='radio']:checked + span { background: #1351b4; color: white; }
       /* map_stage_ui() — one map slot per scenario with a switch in that tab,
          shown/hidden and laid out into an N-item grid entirely by JS
          (layoutMapGrid() in tags$head() — see its comment there for the
@@ -4391,9 +4550,11 @@ ui <- page_navbar(
          its title, which plotly centers within the chart's own area) in the
          middle of the box by default. */
       .luc-frame {
-        position: relative; overflow: hidden;
+        position: relative; overflow: hidden; padding: 0 16px;
         display: flex; align-items: center; justify-content: center;
       }
+      /* The longest class name ran past the edge of its chord diagram */
+      .luc-frame .chorddiag svg { overflow: visible; }
       /* ensure_maps_ready()'s withProgress (style = old) re-skinned into a
          centered, backdrop-dimmed box — scoped under .shiny-progress-container
          so Shiny's default notification-style progress/toasts elsewhere in
@@ -4414,7 +4575,7 @@ ui <- page_navbar(
         background: #e0e0e0; border-radius: 4px; overflow: hidden;
       }
       .shiny-progress-container .progress-bar {
-        background: #2E7D32 !important; height: 100%;
+        background: #1351b4 !important; height: 100%;
       }
       .shiny-progress-container .progress-text {
         position: static !important; width: auto !important;
@@ -4428,8 +4589,8 @@ ui <- page_navbar(
       }
     ")),
   ),
-  theme = bs_theme(primary = "#2E7D32", version = 5),
-  bg    = "#2E7D32",
+  theme = bs_theme(primary = COL_BLUE, version = 5),
+  bg    = "#F8FAFC",
 
   nav_panel(HTML("&#x1F33F; Land Use"),
     layout_sidebar(sidebar = sidebar(tab_sidebar_ui("lu", landuse_map, "Land Use Class", "Cropland",
@@ -4480,7 +4641,9 @@ ui <- page_navbar(
                    tagList(map_year_timeline_ui("df", field = "period",
                                                choices = names(DEFOR_PERIODS),
                                                selected = names(DEFOR_PERIODS)[1]),
-                          map_stage_ui("df", mz_scenarios))))
+                          map_stage_ui("df", mz_scenarios)))),
+  # Every user's runs, whatever the data source (see 03_runs.R)
+  if (runs_tab_available()) nav_panel(HTML("&#x23F1;&#xFE0F; Rodadas"), value = "runs", runs_tab_ui())
 )
 
 # ── Scenario selection shared across ALL tabs (chart + map) ───────────────────
@@ -4552,6 +4715,7 @@ server <- function(input, output, session) {
   make_maps_server(input, output, session)
   make_crop_maps_server(input, output, session)
   make_defor_server(input, output, session)
+  if (runs_tab_available()) make_runs_server(input, output, session)
 }
 
 shinyApp(ui, server)
